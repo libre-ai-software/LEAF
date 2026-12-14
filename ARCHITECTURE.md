@@ -1,10 +1,10 @@
-# Architecture — LEAF: Libre Extendable Agentic Forge
+# Architecture — LEAF: Libre Extensible Agentic Forge
 
 Dec 4, 2026 · @Xavier
 
 ## Vision and principles
 
-LEAF (Libre Extendable Agentic Forge) is a 100% MIT-licensed orchestration platform for coding agents, where the spec is the central object: a ticket carries a specification, agents execute it in isolated sandboxes, and every action is traced. It runs on a workstation via Docker and scales out on Kubernetes without code changes.
+LEAF (Libre Extensible Agentic Forge) is a 100% MIT-licensed orchestration platform for coding agents, where the spec is the central object: a ticket carries a specification, agents execute it in isolated sandboxes, and every action is traced. It runs on a workstation via Docker and scales out on Kubernetes without code changes.
 
 - **Fully MIT**: SSO, audit, RBAC and integrations are part of the core, not of an enterprise edition. This is the difference from OpenHands, Coder or Archestra.
 - **Small core, everything else in modules**: the core knows nothing about GitHub, Jira or Claude Code. It exposes interfaces that modules implement.
@@ -315,7 +315,7 @@ All initial open questions are settled. Still to evaluate: agent-sandbox's matur
 Decisions made:
 
 - **Governance**: LEAF remains a free, collaborative project, with no backing company and no managed offering. Funding relies on donations.
-- **Name**: LEAF, for *Libre Extendable Agentic Forge*, the repository name.
+- **Name**: LEAF, for *Libre Extensible Agentic Forge*, the repository name.
 - **Specs**: written and validated in the Specs & tickets module (drafts in the database, optional one-way LEAF → SCM sync). Validation happens only in LEAF, with no spec PR. The spec is committed to the repository when its implementation starts, as the first commit of the working branch, and reaches the main branch with the code PR. It also stays in the database, and a cron checks that they match (on mismatch: spec flagged as drifted, runs blocked, human arbitration). A validated spec no longer changes: any evolution goes through a new spec (`supersedes`).
 - **Dependencies**: `depends_on` is mandatory in the frontmatter; a spec only starts once its dependencies are implemented. Dependencies are limited to the same repository; a superseded dependency remains satisfied, and the spec-writing agent decides whether to depend on the new version.
 - **Orchestration**: the run lifecycle lives in the core (run engine), with its non-bypassable rules (dependencies, spec committed first, service account, quotas, mandatory PR). Strategy (task breakdown, agent choice) remains a replaceable module: the Planner, which implements `Planner`. The core reads spec state through the `SpecStore` interface, distinct from `TrackerProvider`.
