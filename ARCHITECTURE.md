@@ -1,16 +1,16 @@
-# Architecture — LADS: Libre Agentic Development Software
+# Architecture — LEAF: Libre Extendable Agentic Forge
 
 Dec 4, 2026 · @Xavier
 
 ## Vision and principles
 
-LADS (Libre Agentic Development Software) is a 100% MIT-licensed orchestration platform for coding agents, where the spec is the central object: a ticket carries a specification, agents execute it in isolated sandboxes, and every action is traced. It runs on a workstation via Docker and scales out on Kubernetes without code changes.
+LEAF (Libre Extendable Agentic Forge) is a 100% MIT-licensed orchestration platform for coding agents, where the spec is the central object: a ticket carries a specification, agents execute it in isolated sandboxes, and every action is traced. It runs on a workstation via Docker and scales out on Kubernetes without code changes.
 
 - **Fully MIT**: SSO, audit, RBAC and integrations are part of the core, not of an enterprise edition. This is the difference from OpenHands, Coder or Archestra.
 - **Small core, everything else in modules**: the core knows nothing about GitHub, Jira or Claude Code. It exposes interfaces that modules implement.
 - **The spec is the source of truth**: ticket → spec → plan → tasks → code → PR, with a traceable link at each step.
-- **Agnostic**: git forge (GitHub, GitLab, Bitbucket, Gitea), agent (Claude Code, Codex, OpenCode, in-house agent), model (API or self-hosted).
-- **Zero trust toward the agent**: it never holds the LLM or forge secrets, has no network access by default, and every write goes through a PR.
+- **Agnostic**: SCM (GitHub, GitLab, Bitbucket, Gitea), agent (Claude Code, Codex, OpenCode, in-house agent), model (API or self-hosted).
+- **Zero trust toward the agent**: it never holds the LLM or SCM secrets, has no network access by default, and every write goes through a PR.
 - **Same code, two topologies**: a single process with SQLite for local use, separate services with Postgres and a message queue on K8s.
 - **A single language**: TypeScript from the core to the UI, SDK and Kubernetes integration included.
 
@@ -43,7 +43,7 @@ flowchart TB
     direction LR
     SPECS["Specs & tickets<br/>SpecStore · TrackerProvider"]
     WS["Code workspace<br/>WorkspaceProvider"]
-    SCM["Git forges<br/>ScmProvider"]
+    SCM["SCMs<br/>ScmProvider"]
     PLAN["Planner<br/>Planner"]
     AGT["Agent adapters<br/>AgentAdapter"]
     LLM["LLM gateway<br/>ModelProvider"]
@@ -56,7 +56,7 @@ flowchart TB
     PX["Egress proxy<br/>credential injection"]
   end
 
-  EXTS["External services<br/>forges · trackers · LLM providers"]
+  EXTS["External services<br/>SCMs · trackers · LLM providers"]
 
   IF --> API --> CORE
   CORE <--> MOD
@@ -99,7 +99,7 @@ For each spec, the engine always runs the same steps:
 
 The run engine is the only source of truth for a run's state. Docker or Kubernetes are only executors: no run state is stored anywhere else (no Kubernetes custom resource).
 
-Spec state remains owned by the Specs & tickets module, which the core queries through the `SpecStore` interface. It is distinct from `TrackerProvider`, which is reserved for synchronization with external trackers (Jira, Linear, forge issues).
+Spec state remains owned by the Specs & tickets module, which the core queries through the `SpecStore` interface. It is distinct from `TrackerProvider`, which is reserved for synchronization with external trackers (Jira, Linear, SCM issues).
 
 ## Base modules
 
@@ -109,7 +109,7 @@ Seven modules shipped out of the box, each replaceable by a third-party implemen
 | --- | --- | --- |
 | **Specs & tickets** | Epics, tickets, Markdown spec editor (drafts in the database, final versions in the repository; mandatory frontmatter, free-form body with optional templates, EARS for example), Confluence-style knowledge pages, ticket ↔ spec ↔ PR links | `SpecStore`, `TrackerProvider` |
 | **Code workspace** | Clone, file tree, file reading and editing, diff, search (ripgrep + symbol index via LSP/tree-sitter), terminal; usable by a human in the UI as well as by an agent | `WorkspaceProvider` |
-| **Git forges** | GitHub, GitLab, Bitbucket Cloud and Data Center, Gitea: app/OAuth auth, webhooks, branches, PR/MR, CI statuses, review comments | `ScmProvider` |
+| **SCMs** | GitHub, GitLab, Bitbucket Cloud and Data Center, Gitea: app/OAuth auth, webhooks, branches, PR/MR, CI statuses, review comments | `ScmProvider` |
 | **Planner** | Splits a spec into tasks, chooses the agent for each task, decides the order (parallel or sequential); launches nothing itself: it returns a plan to the core's run engine | `Planner` |
 | **Agent adapters** | Drive Claude Code, Codex, OpenCode, Gemini CLI or an in-house agent through a common protocol (ACP or equivalent) | `AgentAdapter` |
 | **LLM gateway** | Single access point to models: keys kept server-side, quotas, per-project budget, call log | `ModelProvider` |
@@ -117,12 +117,12 @@ Seven modules shipped out of the box, each replaceable by a third-party implemen
 
 The Specs & tickets module is the most differentiating: it can run standalone (internal tracker) or sync bidirectionally with Jira, Linear, GitLab Issues or GitHub Issues through `TrackerProvider` connectors.
 
-### Spec lifecycle: validated in LADS, committed with its implementation
+### Spec lifecycle: validated in LEAF, committed with its implementation
 
 The spec is validated in the Specs & tickets module, and only enters the repository when its implementation starts, in the same branch as the code.
 
 1. **Draft (`draft`)**: the spec lives in the Specs & tickets module's database. The UI editor saves it to the database, with its history and comments. Nothing is written to the repository.
-2. **Optional draft sync**: a per-project option publishes draft specs to the associated forge's ticketing system (GitHub Issues, GitLab Issues…), through its `TrackerProvider` connector. The sync is one-way, from LADS to the forge: LADS remains the owner of the content, and nothing is re-imported from the issue.
+2. **Optional draft sync**: a per-project option publishes draft specs to the associated SCM's ticketing system (GitHub Issues, GitLab Issues…), through its `TrackerProvider` connector. The sync is one-way, from LEAF to the SCM: LEAF remains the owner of the content, and nothing is re-imported from the issue.
 3. **Validation (`validated`)**: an explicit human action in the module, restricted to authorized roles. It is blocked as long as the frontmatter is invalid, unresolved comments remain, a declared dependency does not exist, or the dependencies form a cycle. This is the first checkpoint of the flow, and the only validation of the spec: no spec PR is opened. After validation, the spec no longer changes.
 4. **Implementation start (`in_progress`)**: only possible once every spec listed in `depends_on` is implemented. The core's run engine creates the working branch and first commits the spec to it (for example `specs/<id>.md`), under the service account and before any agent action. The agent thus finds it in its workspace, and the spec reaches the main branch with the code PR.
 5. **Implemented (`implemented`)**: the code PR is merged, the spec is now in the main branch. It also stays in the database on the editor side, with the path and commit of its version in the repository. If the PR is closed without merging, the spec goes back to `validated` and can be relaunched.
@@ -150,7 +150,7 @@ Only the YAML frontmatter is mandatory; it is validated on save and on validatio
 id: SPEC-042             # format customizable per project
 title: CSV export of runs
 status: validated        # draft | validated (tracking beyond that lives in the database)
-ticket: LADS-118
+ticket: LEAF-118
 depends_on: [SPEC-031, SPEC-038]   # mandatory, empty list if none
 supersedes: SPEC-017     # optional
 ---
@@ -197,7 +197,7 @@ Three execution modes, from most integrated to most isolated:
 
 Proposed extension points:
 
-- **Providers**: implementations of core interfaces (specs, planner, forge, tracker, agent, model, secrets, storage).
+- **Providers**: implementations of core interfaces (specs, planner, SCM, tracker, agent, model, secrets, storage).
 - **Workflow steps**: new steps pluggable into a pipeline (security scan, review by a second agent, doc generation).
 - **Hooks**: reactions to events, with the right to block an action (`pre-merge`, `pre-run`).
 - **UI panels**: web components loaded into defined slots of the interface.
@@ -217,9 +217,9 @@ Each run executes in its own ephemeral sandbox, destroyed at the end, and only s
 
 Rules applied at every level:
 
-- **No secrets in the sandbox**: LLM and forge calls go through an egress proxy that injects credentials. The agent only sees a short-lived token scoped to this run.
+- **No secrets in the sandbox**: LLM and SCM calls go through an egress proxy that injects credentials. The agent only sees a short-lived token scoped to this run.
 - **Network closed by default**: egress only to the proxy, with a per-project allowlist (npm, PyPI, Maven registries…). NetworkPolicies on K8s.
-- **No direct push**: the agent commits to a dedicated branch; only the Forges module opens the PR, under a service account.
+- **No direct push**: the agent commits to a dedicated branch; only the SCMs module opens the PR, under a service account.
 - **Quotas**: CPU, memory, disk, maximum duration and token budget per run; exceeding them = clean stop and an audit event.
 - **Full traceability**: every executed command and every tool call is recorded in the audit log, tied to the person who launched the run.
 - **Signed base images**: environments defined by devcontainer.json, built and scanned by the platform.
@@ -275,11 +275,11 @@ To plan from the start: an air-gap-compatible chart (mirrored images, self-hoste
 
 TypeScript everywhere, on Node.js LTS: a single language for the core, the UI, the SDKs and the Kubernetes integration. Three reasons:
 
-- **The agent ecosystem is in TypeScript**: reference MCP SDK, ACP, Claude Agent SDK, OpenCode. LADS drives these agents, so it may as well speak their language.
+- **The agent ecosystem is in TypeScript**: reference MCP SDK, ACP, Claude Agent SDK, OpenCode. LEAF drives these agents, so it may as well speak their language.
 - **End-to-end shared types**: the same schema (a spec's frontmatter, for example) serves the editor, the API and the generated OpenAPI.
 - **The largest contributor pool**, with no second toolchain to maintain.
 
-The core's workload is mostly network waiting (API, forges, LLMs), which suits Node's model. Heavy processing runs in external binaries (ripgrep) or worker threads (tree-sitter indexing).
+The core's workload is mostly network waiting (API, SCMs, LLMs), which suits Node's model. Heavy processing runs in external binaries (ripgrep) or worker threads (tree-sitter indexing).
 
 | Layer | Choice | Why |
 | --- | --- | --- |
@@ -303,22 +303,22 @@ Supply-chain caveat: a "zero trust" project cannot import from npm without rules
 
 ## Roadmap and open questions
 
-The MVP must prove the full ticket → spec → PR loop on a single forge before expanding.
+The MVP must prove the full ticket → spec → PR loop on a single SCM before expanding.
 
 1. **MVP**: core (OIDC, simple RBAC, audit), internal tracker with Markdown specs (validated in the database, committed when implementation starts), spec dependencies, Code module with read and diff, GitHub, a Claude Code adapter and an OpenCode adapter, container sandbox, Docker Compose.
 2. **v0.5**: GitLab and Bitbucket, gVisor, Helm chart, LLM gateway with budgets, published gRPC SDK, first third-party module (Jira sync).
 3. **v1.0**: SAML + SCIM, pre-warmed sandbox pools on K8s, Kata/Firecracker, SIEM export, multi-tenancy, signed module registry, code editing in the UI.
-4. **After v1**: import into the Specs & tickets module, to sync and rebuild specs from forge issues or from specs already present in a repository.
+4. **After v1**: import into the Specs & tickets module, to sync and rebuild specs from SCM issues or from specs already present in a repository.
 
 All initial open questions are settled. Still to evaluate: agent-sandbox's maturity for pre-warmed pools on K8s.
 
 Decisions made:
 
-- **Governance**: LADS remains a free, collaborative project, with no backing company and no managed offering. Funding relies on donations.
-- **Name**: LADS, for *Libre Agentic Development Software*, the repository name.
-- **Specs**: written and validated in the Specs & tickets module (drafts in the database, optional one-way LADS → forge sync). Validation happens only in LADS, with no spec PR. The spec is committed to the repository when its implementation starts, as the first commit of the working branch, and reaches the main branch with the code PR. It also stays in the database, and a cron checks that they match (on mismatch: spec flagged as drifted, runs blocked, human arbitration). A validated spec no longer changes: any evolution goes through a new spec (`supersedes`).
+- **Governance**: LEAF remains a free, collaborative project, with no backing company and no managed offering. Funding relies on donations.
+- **Name**: LEAF, for *Libre Extendable Agentic Forge*, the repository name.
+- **Specs**: written and validated in the Specs & tickets module (drafts in the database, optional one-way LEAF → SCM sync). Validation happens only in LEAF, with no spec PR. The spec is committed to the repository when its implementation starts, as the first commit of the working branch, and reaches the main branch with the code PR. It also stays in the database, and a cron checks that they match (on mismatch: spec flagged as drifted, runs blocked, human arbitration). A validated spec no longer changes: any evolution goes through a new spec (`supersedes`).
 - **Dependencies**: `depends_on` is mandatory in the frontmatter; a spec only starts once its dependencies are implemented. Dependencies are limited to the same repository; a superseded dependency remains satisfied, and the spec-writing agent decides whether to depend on the new version.
 - **Orchestration**: the run lifecycle lives in the core (run engine), with its non-bypassable rules (dependencies, spec committed first, service account, quotas, mandatory PR). Strategy (task breakdown, agent choice) remains a replaceable module: the Planner, which implements `Planner`. The core reads spec state through the `SpecStore` interface, distinct from `TrackerProvider`.
 - **Kubernetes**: no operator or CRDs. The run engine is the only source of truth for run state; Kubernetes is only an executor.
-- **Agents**: no in-house agent; LADS only drives existing agents via `AgentAdapter` (OpenCode covers self-hosted models).
+- **Agents**: no in-house agent; LEAF only drives existing agents via `AgentAdapter` (OpenCode covers self-hosted models).
 - **Spec format**: only the frontmatter (`id`, `title`, `status`, `ticket`, `depends_on`, and optionally `supersedes`) is mandatory; free-form Markdown body with optional templates; identifiers customizable per project.
