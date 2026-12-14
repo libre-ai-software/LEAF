@@ -8,7 +8,8 @@ Glossary of the domain terms used across LEAF. When a term here conflicts with `
 - **Project**: A unit of work inside an Organization. It has at least one Repository and exactly one Document space, which all its Repositories share.
 - **Repository**: One SCM repository (GitHub, GitLab, …) linked to a Project through `ScmProvider`. A Repository belongs to exactly one Project.
 - **Document space**: The area of a Project that holds its Documents, shared by all its Repositories. There is one per Project. It does not contain Specs.
-- **Document**: A free-form page in a Document space, such as context, guides or ADRs. It replaces the term "knowledge page". It is owned by the *Documents* module (`DocumentStore`). Agents read Documents through a read-only MCP tool, and they never appear as files in a Workspace. A Spec can link to Documents but never embeds them. See ADR 0004.
+- **Document**: A free-form page in a Document space, such as context, guides or ADRs. It replaces the term "knowledge page". It is owned by the *Documents* module (`DocumentStore`), which stays its source of truth. Agents read Documents as read-only files from a Document snapshot mounted in their sandbox, outside the Workspace: Documents never appear as files in a Workspace. Agents write Documents only through the public API, with an explicit permission. A Spec can link to Documents but never embeds them. See ADR 0004 and ADR 0008.
+- **Document snapshot**: An immutable, versioned copy of a Project's Document space as files. A Session mounts the snapshot pinned when it starts and sees the same Documents until it ends, even while suspended.
 
 ## Specs & Tickets
 
