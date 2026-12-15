@@ -1,6 +1,6 @@
 # ADR 0004 — Documents are a separate base module
 
-- Status: accepted
+- Status: accepted, superseded in part by ADR 0008 (how Agents read Documents, audit of Document versions)
 - Date: 2026-05-16
 - Amends: `../../ARCHITECTURE.md` (Specs & Tickets module scope, list of base modules)
 

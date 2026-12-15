@@ -207,7 +207,7 @@ Modules are published as signed OCI images (cosign), which also serves as the di
 
 ## Agent sandboxing
 
-Each run executes in its own ephemeral sandbox, destroyed at the end, and only sees the repository it works on. The isolation level is chosen per project according to risk.
+Each run executes in its own ephemeral sandbox, destroyed at the end, and only sees the repository it works on, plus its Project's Document space mounted read-only outside the workspace (ADR 0008). The isolation level is chosen per project according to risk.
 
 | Level | Technology | Use |
 | --- | --- | --- |
@@ -222,7 +222,7 @@ Rules applied at every level:
 - **No direct push**: the agent commits to a dedicated branch; only the SCMs module opens the PR, under a service account.
 - **Quotas**: CPU, memory, disk, maximum duration and token budget per run; exceeding them = clean stop and an audit event.
 - **Full traceability**: every executed command and every tool call is recorded in the audit log, tied to the person who launched the run.
-- **Signed base images**: environments defined by devcontainer.json, built and scanned by the platform.
+- **Signed base images**: environments defined by devcontainer.json, built and scanned by the platform. The base image ships document extractors (PDF, Office, spreadsheets) so agents can read the Document space.
 
 Locally, gVisor also works with Docker Engine on Linux; on macOS and Windows, the Standard level remains the default.
 
@@ -262,6 +262,7 @@ The same code deploys in two topologies: a single container to get started with 
 | Event bus | In-memory | NATS JetStream |
 | Sandboxes | Sibling containers via the Docker socket (or Sysbox / gVisor) | One pod per run, created by workers via the Kubernetes API, gVisor or Kata RuntimeClass |
 | Storage | Local volume | S3-compatible bucket (artifacts, logs, snapshots) |
+| Document spaces | Local volume, bind-mounted read-only into sandboxes | ReadWriteMany PVC (NFS, CephFS, EFS…), mounted read-only with `subPath: <project>` |
 | SSO | Local user or OIDC | OIDC / SAML + SCIM |
 | Scaling | Vertical | Worker autoscaling based on the queue (KEDA) |
 
