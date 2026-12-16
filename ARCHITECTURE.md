@@ -8,7 +8,7 @@ LEAF (Libre Extensible Agentic Forge) is a 100% MIT-licensed orchestration platf
 
 - **Fully MIT**: SSO, audit, RBAC and integrations are part of the core, not of an enterprise edition. This is the difference from OpenHands, Coder or Archestra.
 - **Small core, everything else in modules**: the core knows nothing about GitHub, Jira or Claude Code. It exposes interfaces that modules implement.
-- **The spec is the source of truth**: ticket → spec → plan → tasks → code → PR, with a traceable link at each step.
+- **The spec is the source of truth**: ticket → spec → suite → tasks → code → PR, with a traceable link at each step.
 - **Agnostic**: SCM (GitHub, GitLab, Bitbucket, Gitea), agent (Claude Code, Codex, OpenCode, in-house agent), model (API or self-hosted).
 - **Zero trust toward the agent**: it never holds the LLM or SCM secrets, has no network access by default, and every write goes through a PR.
 - **Same code, two topologies**: a single process with SQLite for local use, separate services with Postgres and a message queue on K8s.
@@ -42,9 +42,9 @@ flowchart TB
   subgraph MOD["Base modules"]
     direction LR
     SPECS["Specs & tickets<br/>SpecStore · TrackerProvider"]
+    DOCS["Documents<br/>DocumentStore"]
     WS["Code workspace<br/>WorkspaceProvider"]
     SCM["SCMs<br/>ScmProvider"]
-    PLAN["Planner<br/>Planner"]
     AGT["Agent adapters<br/>AgentAdapter"]
     LLM["LLM gateway<br/>ModelProvider"]
     OBS["Observability<br/>Exporter"]
@@ -54,6 +54,7 @@ flowchart TB
     direction LR
     SB["Ephemeral sandboxes<br/>container · gVisor · Kata"]
     PX["Egress proxy<br/>credential injection"]
+    DS["Document spaces<br/>shared folders"]
   end
 
   EXTS["External services<br/>SCMs · trackers · LLM providers"]
@@ -62,6 +63,7 @@ flowchart TB
   CORE <--> MOD
   CORE --> EXE
   SB --> PX --> EXTS
+  SB -. read-only .-> DS
 
   classDef focus fill:#ffe6b3,stroke:#d48a00,stroke-width:2px
   class SPECS focus
@@ -86,16 +88,22 @@ On top sits a single **public API** (REST + OpenAPI, plus an SSE or WebSocket st
 
 ### The run engine
 
-The run lifecycle lives in the core because its rules are product and security guarantees: a third-party module must not be able to bypass them. The engine, however, contains no strategy: splitting a spec into tasks and choosing agents are delegated to the Planner module, through the `Planner` interface.
+The run lifecycle lives in the core because its rules are product and security guarantees: a third-party module must not be able to bypass them. The engine, however, contains no strategy: what happens during a run is described by the project's **workflow**, a declarative YAML file of steps (ADR 0006), and each step names an **agent** configured by the project from a profile of an **agent catalog** (ADR 0005).
 
-For each spec, the engine always runs the same steps:
+Specs are never implemented one at a time: they are grouped into a **suite**, and a **run** is one implementation attempt of a suite (ADR 0003). For each run, the engine always goes through the same stages:
 
-1. **Entry check**: via `SpecStore`, it checks that the spec is `validated`, that it is not flagged as drifted, and that all its dependencies (`depends_on`) are `implemented`. Otherwise, it refuses to start.
-2. **Plan**: it asks the Planner for the task breakdown, the agent for each task and their order (parallel or sequential).
-3. **Branch**: via `ScmProvider`, it creates the working branch and commits the spec to it, under the service account, before any agent action.
-4. **Execution**: it launches each task in its sandbox via `AgentAdapter`, enforcing quotas and token budget.
-5. **Steps and checks**: it runs the registered `WorkflowStep`s and hooks (`pre-run`, `pre-merge`…), as well as human approvals.
-6. **PR**: it has `ScmProvider` open the code PR.
+1. **Entry check**: via `SpecStore`, it checks that every spec of the suite is `validated` and not flagged as drifted, and that every dependency outside the suite is `implemented`. Otherwise, it refuses to start. Spec links to documents that no longer exist are flagged, without blocking.
+2. **Branches**: via `ScmProvider`, in each repository targeted by a spec of the suite, it creates `suite/<name>` from the main branch, then one `spec/<id>` branch per spec target. The first commit of each spec branch is the spec, under the service account and before any agent action.
+3. **Execution**: it runs the workflow. Spec-level steps run for each spec target, in the order given by `depends_on` (a dependency inside the suite is met once it has merged into the suite branch). Suite-level steps run once per suite. Each execution of a step is a **task**:
+   - `agent` steps run in a sandbox, in one or more **sessions**, via `AgentAdapter`. An agent always acts on a single repository, and the engine enforces quotas and token budget. When the agent needs a human decision, the task becomes `awaiting_human`: the session is suspended with its sandbox kept alive, then resumed where it stopped (ADR 0002).
+   - `system` steps are done by the engine or a module (wait for CI, run a scanner…).
+   - `human` steps are approval gates assigned to a role.
+
+   A step can be blocking, and can loop back to an earlier step on error; a loop-back creates a new task, so every attempt keeps its own audit trail (ADR 0007).
+4. **Merge into the suite**: once a spec target's tasks are done and CI passes, its spec branch merges automatically into the suite branch, and the spec target becomes `awaiting_review`.
+5. **Suite PRs**: once every spec target is `awaiting_review`, it has `ScmProvider` open one PR per repository, from `suite/<name>` to the main branch. These PRs are the only human code-review point. A merged PR makes its spec targets `merged`; a PR closed without merging makes them `rejected`, and a new run of the same suite retries only those.
+
+Hooks (`pre-run`, `pre-merge`…) can block an action at any stage.
 
 The run engine is the only source of truth for a run's state. Docker or Kubernetes are only executors: no run state is stored anywhere else (no Kubernetes custom resource).
 
@@ -107,11 +115,11 @@ Seven modules shipped out of the box, each replaceable by a third-party implemen
 
 | Module | What it does | Implemented interface |
 | --- | --- | --- |
-| **Specs & tickets** | Epics, tickets, Markdown spec editor (drafts in the database, final versions in the repository; mandatory frontmatter, free-form body with optional templates, EARS for example), Confluence-style knowledge pages, ticket ↔ spec ↔ PR links | `SpecStore`, `TrackerProvider` |
+| **Specs & tickets** | Epics, tickets, Markdown spec editor (drafts in the database, final versions in the repository; mandatory frontmatter, free-form body with optional templates, EARS for example), ticket ↔ spec ↔ PR links | `SpecStore`, `TrackerProvider` |
+| **Documents** | The project's document space: a shared folder of files of any format (Markdown, PDF, Office documents…), written through the API or synced from an outside system (Confluence, Notion…), and mounted read-only and live into every sandbox of the project (ADRs 0004, 0008) | `DocumentStore` |
 | **Code workspace** | Clone, file tree, file reading and editing, diff, search (ripgrep + symbol index via LSP/tree-sitter), terminal; usable by a human in the UI as well as by an agent | `WorkspaceProvider` |
 | **SCMs** | GitHub, GitLab, Bitbucket Cloud and Data Center, Gitea: app/OAuth auth, webhooks, branches, PR/MR, CI statuses, review comments | `ScmProvider` |
-| **Planner** | Splits a spec into tasks, chooses the agent for each task, decides the order (parallel or sequential); launches nothing itself: it returns a plan to the core's run engine | `Planner` |
-| **Agent adapters** | Drive Claude Code, Codex, OpenCode, Gemini CLI or an in-house agent through a common protocol (ACP or equivalent) | `AgentAdapter` |
+| **Agent adapters** | Drive Claude Code, Codex, OpenCode, Gemini CLI or an in-house agent through a common protocol (ACP or equivalent); an adapter drives a tool and is not an agent | `AgentAdapter` |
 | **LLM gateway** | Single access point to models: keys kept server-side, quotas, per-project budget, call log | `ModelProvider` |
 | **Observability** | OpenTelemetry traces of runs, token costs, merge rate, dashboards | `Exporter` |
 
@@ -119,14 +127,14 @@ The Specs & tickets module is the most differentiating: it can run standalone (i
 
 ### Spec lifecycle: validated in LEAF, committed with its implementation
 
-The spec is validated in the Specs & tickets module, and only enters the repository when its implementation starts, in the same branch as the code.
+A spec belongs to a project and targets one or more of its repositories (ADR 0001). It is validated in the Specs & tickets module, and only enters each targeted repository when its implementation starts, in the same branch as the code.
 
 1. **Draft (`draft`)**: the spec lives in the Specs & tickets module's database. The UI editor saves it to the database, with its history and comments. Nothing is written to the repository.
 2. **Optional draft sync**: a per-project option publishes draft specs to the associated SCM's ticketing system (GitHub Issues, GitLab Issues…), through its `TrackerProvider` connector. The sync is one-way, from LEAF to the SCM: LEAF remains the owner of the content, and nothing is re-imported from the issue.
 3. **Validation (`validated`)**: an explicit human action in the module, restricted to authorized roles. It is blocked as long as the frontmatter is invalid, unresolved comments remain, a declared dependency does not exist, or the dependencies form a cycle. This is the first checkpoint of the flow, and the only validation of the spec: no spec PR is opened. After validation, the spec no longer changes.
-4. **Implementation start (`in_progress`)**: only possible once every spec listed in `depends_on` is implemented. The core's run engine creates the working branch and first commits the spec to it (for example `specs/<id>.md`), under the service account and before any agent action. The agent thus finds it in its workspace, and the spec reaches the main branch with the code PR.
-5. **Implemented (`implemented`)**: the code PR is merged, the spec is now in the main branch. It also stays in the database on the editor side, with the path and commit of its version in the repository. If the PR is closed without merging, the spec goes back to `validated` and can be relaunched.
-6. **Consistency check**: a scheduled job (cron) in the module regularly checks that each implemented spec in the database is identical to its version in the repository's main branch. No webhook: the cron alone is enough. On a mismatch, nothing is overwritten automatically: the spec is flagged as drifted in the UI, a `spec.drifted` event is emitted (and audited), and new runs on this spec or its dependents are blocked until a human chooses which version to keep.
+4. **Implementation start (`in_progress`)**: when a run of a suite that contains the spec passes its entry check. In each targeted repository, the run engine commits the spec (for example `specs/<id>.md`) as the first commit of the spec branch, under the service account and before any agent action. The agent thus finds it in its workspace, and the spec reaches the main branch with the suite PR. Progress is tracked per **spec target**, a (spec, repository) pair: `pending → in_progress → awaiting_review → merged | rejected`.
+5. **Implemented (`implemented`)**: every spec target is `merged`, meaning the suite PRs have reached the main branch of every targeted repository. The spec also stays in the database on the editor side, with the path and commit of its version in each repository. There is no cross-repository atomic merge: a suite PR closed without merging rejects only the spec targets of that repository, and a new run of the same suite retries them.
+6. **Consistency check**: a scheduled job (cron) in the module regularly checks that each implemented spec in the database is identical to its version in the main branch of each targeted repository. No webhook: the cron alone is enough. On a mismatch, nothing is overwritten automatically: the spec is flagged as drifted in the UI, a `spec.drifted` event is emitted (and audited), and new runs on this spec or its dependents are blocked until a human chooses which version to keep.
 7. **Evolution**: a validated spec no longer changes. Evolving a feature means writing a new spec that replaces the old one (`supersedes: <id>`), as with ADRs; it follows the same lifecycle. The decision history stays readable in the repository.
 
 The tracking status (`in_progress`, `implemented`, `superseded`) lives only in the database: the committed file keeps `status: validated`, which avoids modifying the spec in the repository at every step.
@@ -136,9 +144,9 @@ The tracking status (`in_progress`, `implemented`, `superseded`) lives only in t
 A spec declares the specs that must be implemented before it (`depends_on`). The module builds the project's dependency graph:
 
 - **At validation**: each dependency must exist, and the graph must not contain a cycle.
-- **At start**: the run engine refuses to launch the implementation of a spec as long as one of its dependencies is not `implemented`. Specs with no dependency between them can be implemented in parallel.
+- **At start**: a dependency inside the same suite is met once it has merged into the suite branch; a dependency outside the suite must already be `implemented`, or the run engine refuses to start. Specs with no dependency between them can be implemented in parallel.
 - **In the UI**: the graph is visible, with blocked specs and what blocks them.
-- **Same repository only**: a spec can only depend on specs from the same repository. Cross-repository dependencies are not supported; validation rejects them.
+- **Within the project**: a spec can depend on any spec of the same project, whatever repositories they target.
 - **Superseded dependency**: if a dependency X is superseded by X′ (`supersedes`), the dependency remains satisfied by X's implementation; it is not automatically carried over to X′. The spec-writing agent decides case by case whether to depend on X′ and adds it if needed.
 
 ### Spec format
@@ -162,7 +170,7 @@ Identifiers are customizable: the spec `id` format is configured per project, an
 
 This split gives:
 
-- **For the implementation agent**: the spec is in the workspace from the branch's first commit, with no extra API call; the specs it depends on are already in the main branch.
+- **For the implementation agent**: the spec is in the workspace from the branch's first commit, with no extra API call; the specs it depends on are already in the suite branch or the main branch.
 - **For the repository**: only specs that are actually implemented enter it, together with the code that realizes them, in the same PR.
 - **For traceability**: from a line of code to the spec via git (commit → PR → spec), down to the requirement when the team uses identifiers, and from the ticket to the drafting history in the database.
 - **For the editor**: all specs, whatever their status, remain viewable in the UI without reading the repository.
@@ -197,17 +205,17 @@ Three execution modes, from most integrated to most isolated:
 
 Proposed extension points:
 
-- **Providers**: implementations of core interfaces (specs, planner, SCM, tracker, agent, model, secrets, storage).
-- **Workflow steps**: new steps pluggable into a pipeline (security scan, review by a second agent, doc generation).
+- **Providers**: implementations of core interfaces (specs, documents, SCM, tracker, agent, model, secrets, storage).
+- **Workflow steps**: new `system` steps that workflows can use (security scan, doc generation…); review by a second agent is an `agent` step with its own agent.
 - **Hooks**: reactions to events, with the right to block an action (`pre-merge`, `pre-run`).
 - **UI panels**: web components loaded into defined slots of the interface.
-- **MCP tools**: each module can expose tools to agents through an MCP server filtered by the gateway.
+- **MCP tools**: each module can expose tools to agents through an MCP server filtered by the gateway, for example read-only access to the other repositories of the suite. Documents are not an MCP tool: they are mounted as files.
 
 Modules are published as signed OCI images (cosign), which also serves as the distribution registry.
 
 ## Agent sandboxing
 
-Each run executes in its own ephemeral sandbox, destroyed at the end, and only sees the repository it works on, plus its Project's Document space mounted read-only outside the workspace (ADR 0008). The isolation level is chosen per project according to risk.
+Each session executes in its own ephemeral sandbox, destroyed at the end (or kept alive while its task awaits a human, ADR 0002). It only sees the repository it works on, plus its project's document space mounted read-only outside the workspace (ADR 0008). The isolation level is chosen per project according to risk.
 
 | Level | Technology | Use |
 | --- | --- | --- |
@@ -220,7 +228,7 @@ Rules applied at every level:
 - **No secrets in the sandbox**: LLM and SCM calls go through an egress proxy that injects credentials. The agent only sees a short-lived token scoped to this run.
 - **Network closed by default**: egress only to the proxy, with a per-project allowlist (npm, PyPI, Maven registries…). NetworkPolicies on K8s.
 - **No direct push**: the agent commits to a dedicated branch; only the SCMs module opens the PR, under a service account.
-- **Quotas**: CPU, memory, disk, maximum duration and token budget per run; exceeding them = clean stop and an audit event.
+- **Quotas**: CPU, memory, disk, maximum duration and token budget per session, added up per task and run; exceeding them = clean stop and an audit event.
 - **Full traceability**: every executed command and every tool call is recorded in the audit log, tied to the person who launched the run.
 - **Signed base images**: environments defined by devcontainer.json, built and scanned by the platform. The base image ships document extractors (PDF, Office, spreadsheets) so agents can read the Document space.
 
@@ -228,27 +236,28 @@ Locally, gVisor also works with Docker Engine on Linux; on macOS and Windows, th
 
 ## End-to-end spec-driven flow
 
-No agent touches the code before a human has validated the spec. After that, three checks guard the loop: spec validation in the Specs & tickets module, CI, and human review of the code PR.
+No agent touches the code before a human has validated the spec. After that, three checks guard the loop: spec validation in the Specs & tickets module, CI, and human review of the suite PRs.
 
 ```mermaid
 flowchart TB
   T["Ticket"] --> D["Draft spec<br/>draft, in database"]
   D --> V{{"① Human spec validation"}}
-  V -->|validated| G["Run engine:<br/>dependencies implemented, no drift"]
-  G --> B["Working branch<br/>+ spec commit"]
-  B --> P["Planner:<br/>tasks and agents"]
-  P --> R["Agent runs in sandbox"]
-  R --> PR["Code PR<br/>service account"]
-  PR --> CI{{"② CI"}}
-  CI --> H{{"③ Human PR review"}}
+  V -->|validated| S["Suite<br/>group of specs"]
+  S --> G["Run engine entry check:<br/>outside dependencies implemented, no drift"]
+  G --> B["Suite and spec branches<br/>spec commit first"]
+  B --> R["Workflow steps<br/>agents in sandboxes"]
+  R --> CI{{"② CI"}}
+  CI -->|auto-merge| SBR["Suite branch"]
+  SBR --> PR["One suite PR per repository<br/>service account"]
+  PR --> H{{"③ Human PR review"}}
   H -->|merge| I["Spec implemented<br/>in main branch"]
-  H -.->|PR closed without merge:<br/>back to validated| G
+  H -.->|PR closed without merge:<br/>targets rejected, new run| G
 
   classDef check fill:#ffe6b3,stroke:#d48a00,stroke-width:2px
   class V,CI,H check
 ```
 
-Each object keeps its links: from a ticket, you can find its spec, its runs (with their audit log) and its PR; from a merged line of code, you can trace back to the spec that motivated it.
+Each object keeps its links: from a ticket, you can find its spec, its suites and runs (with their audit log) and its PRs; from a merged line of code, you can trace back to the spec that motivated it.
 
 ## Deployment
 
@@ -260,13 +269,13 @@ The same code deploys in two topologies: a single container to get started with 
 | Processes | One "all-in-one" Node process (API, workers, UI) | API, workers, scheduler, LLM gateway, modules: separate Deployments |
 | Database | SQLite or Postgres in a container | Managed Postgres or CloudNativePG |
 | Event bus | In-memory | NATS JetStream |
-| Sandboxes | Sibling containers via the Docker socket (or Sysbox / gVisor) | One pod per run, created by workers via the Kubernetes API, gVisor or Kata RuntimeClass |
+| Sandboxes | Sibling containers via the Docker socket (or Sysbox / gVisor) | One pod per session, created by workers via the Kubernetes API, gVisor or Kata RuntimeClass |
 | Storage | Local volume | S3-compatible bucket (artifacts, logs, snapshots) |
 | Document spaces | Local volume, bind-mounted read-only into sandboxes | ReadWriteMany PVC (NFS, CephFS, EFS…), mounted read-only with `subPath: <project>` |
 | SSO | Local user or OIDC | OIDC / SAML + SCIM |
 | Scaling | Vertical | Worker autoscaling based on the queue (KEDA) |
 
-No operator or custom resources (CRDs): workers directly create each run's pod and its NetworkPolicy via the Kubernetes API, and third-party modules are Deployments declared in the Helm chart. The run engine thus remains the only source of truth for run state, with no duplicate state in etcd.
+No operator or custom resources (CRDs): workers directly create each session's pod and its NetworkPolicy via the Kubernetes API, and third-party modules are Deployments declared in the Helm chart. The run engine thus remains the only source of truth for run state, with no duplicate state in etcd.
 
 A pool of pre-warmed sandboxes cuts run startup to a few seconds. It can rely on agent-sandbox (a `kubernetes-sigs` project, Apache 2.0, designed for agent sandboxes and their pre-warmed pools) if its evaluation is conclusive, or on a pod pool maintained by the scheduler.
 
@@ -317,9 +326,11 @@ Decisions made:
 
 - **Governance**: LEAF remains a free, collaborative project, with no backing company and no managed offering. Funding relies on donations.
 - **Name**: LEAF, for *Libre Extensible Agentic Forge*, the repository name.
-- **Specs**: written and validated in the Specs & tickets module (drafts in the database, optional one-way LEAF → SCM sync). Validation happens only in LEAF, with no spec PR. The spec is committed to the repository when its implementation starts, as the first commit of the working branch, and reaches the main branch with the code PR. It also stays in the database, and a cron checks that they match (on mismatch: spec flagged as drifted, runs blocked, human arbitration). A validated spec no longer changes: any evolution goes through a new spec (`supersedes`).
-- **Dependencies**: `depends_on` is mandatory in the frontmatter; a spec only starts once its dependencies are implemented. Dependencies are limited to the same repository; a superseded dependency remains satisfied, and the spec-writing agent decides whether to depend on the new version.
-- **Orchestration**: the run lifecycle lives in the core (run engine), with its non-bypassable rules (dependencies, spec committed first, service account, quotas, mandatory PR). Strategy (task breakdown, agent choice) remains a replaceable module: the Planner, which implements `Planner`. The core reads spec state through the `SpecStore` interface, distinct from `TrackerProvider`.
+- **Specs**: written and validated in the Specs & tickets module (drafts in the database, optional one-way LEAF → SCM sync). Validation happens only in LEAF, with no spec PR. A spec belongs to a project and can target several of its repositories. It is committed to each targeted repository when its implementation starts, as the first commit of its spec branch, and reaches the main branch with the suite PR. It also stays in the database, and a cron checks that they match (on mismatch: spec flagged as drifted, runs blocked, human arbitration). A validated spec no longer changes: any evolution goes through a new spec (`supersedes`).
+- **Dependencies**: `depends_on` is mandatory in the frontmatter; a spec only starts once its dependencies are implemented, or merged into the suite branch for a dependency in the same suite. Dependencies can cross repositories within a project; a superseded dependency remains satisfied, and the spec-writing agent decides whether to depend on the new version.
+- **Suites**: specs are implemented in suites, through a `suite/<name>` branch per repository; spec branches merge into it automatically after CI, and one suite PR per repository is the human review point.
+- **Orchestration**: the run lifecycle lives in the core (run engine), with its non-bypassable rules (dependencies, spec committed first, service account, quotas, mandatory suite PR). Strategy is not a plug-in: it is expressed in declarative workflows (suite-level and spec-level steps) and in agent profiles from an agent catalog, configured per project. There is no Planner. The core reads spec state through the `SpecStore` interface, distinct from `TrackerProvider`.
+- **Documents**: each project has one document space, a shared folder of files of any format, mounted read-only and live into its sandboxes. No version history, no MCP tool.
 - **Kubernetes**: no operator or CRDs. The run engine is the only source of truth for run state; Kubernetes is only an executor.
-- **Agents**: no in-house agent; LEAF only drives existing agents via `AgentAdapter` (OpenCode covers self-hosted models).
+- **Agents**: no in-house agent tool; LEAF only drives existing tools via `AgentAdapter` (OpenCode covers self-hosted models). An agent is a catalog profile configured for one project (model, sandbox image, MCP tools, budgets), with no identity of its own.
 - **Spec format**: only the frontmatter (`id`, `title`, `status`, `ticket`, `depends_on`, and optionally `supersedes`) is mandatory; free-form Markdown body with optional templates; identifiers customizable per project.
