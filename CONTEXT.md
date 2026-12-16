@@ -14,7 +14,9 @@ Glossary of the domain terms used across LEAF. When a term here conflicts with `
 
 This module follows the same structure as the core: Organization > Project.
 
-- **Spec**: A specification owned by a Project in the Specs & Tickets module. It targets one or more Repositories of its Project. It stays in the module until implementation starts. Then it is committed to each targeted Repository, then reviewed and merged there. See ADR 0001.
+- **Spec**: A specification owned by a Project in the Specs & Tickets module. It is a **directory**, not a single file: a mandatory `SPEC.md` plus any other files it needs, of any format, such as more detailed Markdown (`technical.md`, `design.md`) or images (a screenshot of a prototype, a mockup). It targets one or more Repositories of its Project. It stays in the module until implementation starts. Then it is committed to each targeted Repository, then reviewed and merged there. See ADR 0001 and ADR 0009.
+- **SPEC.md**: The entry point of a Spec. It holds the Spec's frontmatter and links to the Spec's other files by relative paths. Every file in a Spec's directory belongs to the Spec and is validated and frozen with it. Documents are never copied into a Spec, only linked to.
+  _Avoid_: "spec file" for the whole Spec.
 - **Spec target**: A (Spec, Repository) pair. It tracks the implementation of one Spec in one Repository through `pending → in_progress → awaiting_review → merged | rejected`. `awaiting_review` means the Spec branch has been merged into the Suite branch automatically, and is now waiting for the Suite PR to be reviewed. `rejected` means the Suite PR for that Repository was closed without merging. A Spec is `implemented` when all its Spec targets are `merged`, meaning the Suite PRs have reached main. See ADR 0003.
 
 ## Agents
