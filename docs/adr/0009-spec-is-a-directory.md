@@ -17,6 +17,8 @@
 - **Validation is blocked** while a relative link in a Markdown file of the Spec points to a file that is not in the directory, or points outside it. This is stricter than links to Documents, which are only flagged (ADR 0008), because the Spec is self-contained and cannot change after validation.
 - The consistency check compares the **whole directory**. A file that was added, changed or removed in a Repository's main branch flags the Spec as drifted.
 - When a draft Spec is published to the SCM's issue tracker (the optional one-way draft sync), `SPEC.md` becomes the issue's description and **every other file of the directory** is uploaded as an **attachment** of the issue, whether `SPEC.md` links to it or not, with links in the description rewritten to the attachments. The SCM platform's limits (maximum file size, allowed file types…) apply: a file it refuses is left out and named in the description, and the Spec is flagged as partially synced, without blocking the draft.
+- A Spec's directory has a **size limit**: the total size of all its files, **5 MB by default**, configurable per Project. The editor refuses a file that would exceed it, and validation is blocked while a Spec is over it.
+- Image descriptions are **not required**. An Agent whose Model cannot read images works from the Spec's text alone.
 - Files in a Spec directory are not Documents, and Documents are never copied into a Spec. A Spec still **links** to Documents by path.
 
 ## Considered Options
@@ -28,5 +30,5 @@
 
 - The Specs & Tickets module stores drafts of binary files (images, PDFs) as well as Markdown, and the editor must let users add, rename and remove files in a Spec.
 - Each `TrackerProvider` connector must support issue attachments and report the limits of its platform.
-- Agents find the whole Spec, images included, in their Workspace under `specs/<id>/`. They read images only if their Model supports it.
-- A Spec's size in the Repository is no longer bounded by a text file. Projects may want a size limit per Spec.
+- Agents find the whole Spec, images included, in their Workspace under `specs/<id>/`. They read images only if their Model supports it; otherwise they work from the text alone, so the text should carry what the Agent must not miss.
+- Images now enter the Repository with every implemented Spec. The per-Spec size limit keeps that growth bounded.
