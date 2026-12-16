@@ -115,7 +115,7 @@ Seven modules shipped out of the box, each replaceable by a third-party implemen
 
 | Module | What it does | Implemented interface |
 | --- | --- | --- |
-| **Specs & tickets** | Epics, tickets, Markdown spec editor (drafts in the database, final versions in the repository; mandatory frontmatter, free-form body with optional templates, EARS for example), ticket ↔ spec ↔ PR links | `SpecStore`, `TrackerProvider` |
+| **Specs & tickets** | Epics, tickets, spec editor (a spec is a directory: a `SPEC.md` plus optional Markdown files and images; drafts in the module, final versions in the repository; mandatory frontmatter in `SPEC.md`, free-form body with optional templates, EARS for example), ticket ↔ spec ↔ PR links | `SpecStore`, `TrackerProvider` |
 | **Documents** | The project's document space: a shared folder of files of any format (Markdown, PDF, Office documents…), written through the API or synced from an outside system (Confluence, Notion…), and mounted read-only and live into every sandbox of the project (ADRs 0004, 0008) | `DocumentStore` |
 | **Code workspace** | Clone, file tree, file reading and editing, diff, search (ripgrep + symbol index via LSP/tree-sitter), terminal; usable by a human in the UI as well as by an agent | `WorkspaceProvider` |
 | **SCMs** | GitHub, GitLab, Bitbucket Cloud and Data Center, Gitea: app/OAuth auth, webhooks, branches, PR/MR, CI statuses, review comments | `ScmProvider` |
@@ -129,15 +129,15 @@ The Specs & tickets module is the most differentiating: it can run standalone (i
 
 A spec belongs to a project and targets one or more of its repositories (ADR 0001). It is validated in the Specs & tickets module, and only enters each targeted repository when its implementation starts, in the same branch as the code.
 
-1. **Draft (`draft`)**: the spec lives in the Specs & tickets module's database. The UI editor saves it to the database, with its history and comments. Nothing is written to the repository.
-2. **Optional draft sync**: a per-project option publishes draft specs to the associated SCM's ticketing system (GitHub Issues, GitLab Issues…), through its `TrackerProvider` connector. The sync is one-way, from LEAF to the SCM: LEAF remains the owner of the content, and nothing is re-imported from the issue.
-3. **Validation (`validated`)**: an explicit human action in the module, restricted to authorized roles. It is blocked as long as the frontmatter is invalid, unresolved comments remain, a declared dependency does not exist, or the dependencies form a cycle. This is the first checkpoint of the flow, and the only validation of the spec: no spec PR is opened. After validation, the spec no longer changes.
-4. **Implementation start (`in_progress`)**: when a run of a suite that contains the spec passes its entry check. In each targeted repository, the run engine commits the spec (for example `specs/<id>.md`) as the first commit of the spec branch, under the service account and before any agent action. The agent thus finds it in its workspace, and the spec reaches the main branch with the suite PR. Progress is tracked per **spec target**, a (spec, repository) pair: `pending → in_progress → awaiting_review → merged | rejected`.
-5. **Implemented (`implemented`)**: every spec target is `merged`, meaning the suite PRs have reached the main branch of every targeted repository. The spec also stays in the database on the editor side, with the path and commit of its version in each repository. There is no cross-repository atomic merge: a suite PR closed without merging rejects only the spec targets of that repository, and a new run of the same suite retries them.
-6. **Consistency check**: a scheduled job (cron) in the module regularly checks that each implemented spec in the database is identical to its version in the main branch of each targeted repository. No webhook: the cron alone is enough. On a mismatch, nothing is overwritten automatically: the spec is flagged as drifted in the UI, a `spec.drifted` event is emitted (and audited), and new runs on this spec or its dependents are blocked until a human chooses which version to keep.
+1. **Draft (`draft`)**: the spec lives in the Specs & tickets module: all its files, `SPEC.md`, other Markdown files and images alike, with their history and comments. The UI editor saves them there. Nothing is written to the repository.
+2. **Optional draft sync**: a per-project option publishes draft specs to the associated SCM's ticketing system (GitHub Issues, GitLab Issues…), through its `TrackerProvider` connector. The body of `SPEC.md` becomes the issue's description, and every other file of the spec's directory (other Markdown files, images…) is uploaded as an attachment of the issue, whether `SPEC.md` links to it directly or not. Links to those files, in the description, are rewritten to point to the attachments. Attachments follow the SCM platform's own rules (maximum file size, allowed file types…): a file the platform refuses is left out, the description says so in its place, and the spec is flagged in the UI as partially synced. The sync never blocks the draft. The sync is one-way, from LEAF to the SCM: LEAF remains the owner of the content, and nothing is re-imported from the issue.
+3. **Validation (`validated`)**: an explicit human action in the module, restricted to authorized roles. It is blocked as long as the frontmatter is invalid, a relative link in one of the spec's Markdown files points to a file missing from the spec's directory (or outside it), the spec's directory exceeds its size limit, unresolved comments remain, a declared dependency does not exist, or the dependencies form a cycle. This is the first checkpoint of the flow, and the only validation of the spec: no spec PR is opened. After validation, the spec no longer changes: none of its files can be added, edited or removed.
+4. **Implementation start (`in_progress`)**: when a run of a suite that contains the spec passes its entry check. In each targeted repository, the run engine commits the spec's whole directory (`specs/<id>/`, with `SPEC.md` and every other file) as the first commit of the spec branch, under the service account and before any agent action. The agent thus finds it in its workspace, and the spec reaches the main branch with the suite PR. Progress is tracked per **spec target**, a (spec, repository) pair: `pending → in_progress → awaiting_review → merged | rejected`.
+5. **Implemented (`implemented`)**: every spec target is `merged`, meaning the suite PRs have reached the main branch of every targeted repository. The spec also stays in the module on the editor side, with the path and commit of its version in each repository. There is no cross-repository atomic merge: a suite PR closed without merging rejects only the spec targets of that repository, and a new run of the same suite retries them.
+6. **Consistency check**: a scheduled job (cron) in the module regularly checks that each implemented spec in the module is identical to its version in the main branch of each targeted repository, file by file: a file added, changed or removed in `specs/<id>/` counts as a mismatch. No webhook: the cron alone is enough. On a mismatch, nothing is overwritten automatically: the spec is flagged as drifted in the UI, a `spec.drifted` event is emitted (and audited), and new runs on this spec or its dependents are blocked until a human chooses which version to keep.
 7. **Evolution**: a validated spec no longer changes. Evolving a feature means writing a new spec that replaces the old one (`supersedes: <id>`), as with ADRs; it follows the same lifecycle. The decision history stays readable in the repository.
 
-The tracking status (`in_progress`, `implemented`, `superseded`) lives only in the database: the committed file keeps `status: validated`, which avoids modifying the spec in the repository at every step.
+The tracking status (`in_progress`, `implemented`, `superseded`) lives only in the database: the committed `SPEC.md` keeps `status: validated`, which avoids modifying the spec in the repository at every step.
 
 ### Dependencies between specs
 
@@ -149,9 +149,20 @@ A spec declares the specs that must be implemented before it (`depends_on`). The
 - **Within the project**: a spec can depend on any spec of the same project, whatever repositories they target.
 - **Superseded dependency**: if a dependency X is superseded by X′ (`supersedes`), the dependency remains satisfied by X's implementation; it is not automatically carried over to X′. The spec-writing agent decides case by case whether to depend on X′ and adds it if needed.
 
-### Spec format
+### Spec format (ADR 0009)
 
-Only the YAML frontmatter is mandatory; it is validated on save and on validation. The body is free-form Markdown: the module offers templates (EARS, acceptance criteria…) without imposing any.
+A spec is a directory (ADR 0009). Only `SPEC.md` is mandatory: it is the entry point, and it references the spec's other files by relative links. Those files can be of any format and are named and arranged freely, for example more detailed Markdown (`technical.md`, `design.md`) or images (screenshots of a prototype, mockups). They all belong to the spec: they are validated with it and frozen with it. Documents from the Document space are linked by path, never copied into a spec.
+
+```
+specs/SPEC-042/
+├── SPEC.md              # mandatory: frontmatter + entry point
+├── technical.md
+├── design.md
+└── img/
+    └── prototype.png
+```
+
+In `SPEC.md`, only the YAML frontmatter is mandatory; it is validated on save and on validation. The other files have no frontmatter. The body is free-form Markdown: the module offers templates (EARS, acceptance criteria…) without imposing any.
 
 ```markdown
 ---
@@ -163,14 +174,17 @@ depends_on: [SPEC-031, SPEC-038]   # mandatory, empty list if none
 supersedes: SPEC-017     # optional
 ---
 
-(free-form body)
+(free-form body, linking for example to [the technical design](technical.md)
+and ![the prototype](img/prototype.png))
 ```
+
+A spec's directory is limited in size: the total of all its files must not exceed **5 MB by default**, configurable per project. The editor refuses a file that would go over the limit. Image descriptions are not required: an agent whose model cannot read images works from the spec's text alone.
 
 Identifiers are customizable: the spec `id` format is configured per project, and any internal identifiers (requirements, criteria) are up to the team, with no platform enforcement.
 
 This split gives:
 
-- **For the implementation agent**: the spec is in the workspace from the branch's first commit, with no extra API call; the specs it depends on are already in the suite branch or the main branch.
+- **For the implementation agent**: the whole spec, images included, is in the workspace from the branch's first commit, with no extra API call; the specs it depends on are already in the suite branch or the main branch.
 - **For the repository**: only specs that are actually implemented enter it, together with the code that realizes them, in the same PR.
 - **For traceability**: from a line of code to the spec via git (commit → PR → spec), down to the requirement when the team uses identifiers, and from the ticket to the drafting history in the database.
 - **For the editor**: all specs, whatever their status, remain viewable in the UI without reading the repository.
@@ -315,7 +329,7 @@ Supply-chain caveat: a "zero trust" project cannot import from npm without rules
 
 The MVP must prove the full ticket → spec → PR loop on a single SCM before expanding.
 
-1. **MVP**: core (OIDC, simple RBAC, audit), internal tracker with Markdown specs (validated in the database, committed when implementation starts), spec dependencies, Code module with read and diff, GitHub, a Claude Code adapter and an OpenCode adapter, container sandbox, Docker Compose.
+1. **MVP**: core (OIDC, simple RBAC, audit), internal tracker with specs as directories of Markdown files and images (validated in the module, committed when implementation starts), spec dependencies, Code module with read and diff, GitHub, a Claude Code adapter and an OpenCode adapter, container sandbox, Docker Compose.
 2. **v0.5**: GitLab and Bitbucket, gVisor, Helm chart, LLM gateway with budgets, published gRPC SDK, first third-party module (Jira sync).
 3. **v1.0**: SAML + SCIM, pre-warmed sandbox pools on K8s, Kata/Firecracker, SIEM export, multi-tenancy, signed module registry, code editing in the UI.
 4. **After v1**: import into the Specs & tickets module, to sync and rebuild specs from SCM issues or from specs already present in a repository.
@@ -326,11 +340,11 @@ Decisions made:
 
 - **Governance**: LEAF remains a free, collaborative project, with no backing company and no managed offering. Funding relies on donations.
 - **Name**: LEAF, for *Libre Extensible Agentic Forge*, the repository name.
-- **Specs**: written and validated in the Specs & tickets module (drafts in the database, optional one-way LEAF → SCM sync). Validation happens only in LEAF, with no spec PR. A spec belongs to a project and can target several of its repositories. It is committed to each targeted repository when its implementation starts, as the first commit of its spec branch, and reaches the main branch with the suite PR. It also stays in the database, and a cron checks that they match (on mismatch: spec flagged as drifted, runs blocked, human arbitration). A validated spec no longer changes: any evolution goes through a new spec (`supersedes`).
+- **Specs**: written and validated in the Specs & tickets module (drafts in the database, optional one-way LEAF → SCM sync). Validation happens only in LEAF, with no spec PR. A spec belongs to a project and can target several of its repositories. A spec is a directory: a mandatory `SPEC.md` plus any other files it needs (Markdown, images…), all validated and frozen together, within a size limit per spec (5 MB by default, configurable per project). It is committed to each targeted repository when its implementation starts, as the first commit of its spec branch, and reaches the main branch with the suite PR. It also stays in the module, and a cron checks that they match (on mismatch: spec flagged as drifted, runs blocked, human arbitration). A validated spec no longer changes: any evolution goes through a new spec (`supersedes`).
 - **Dependencies**: `depends_on` is mandatory in the frontmatter; a spec only starts once its dependencies are implemented, or merged into the suite branch for a dependency in the same suite. Dependencies can cross repositories within a project; a superseded dependency remains satisfied, and the spec-writing agent decides whether to depend on the new version.
 - **Suites**: specs are implemented in suites, through a `suite/<name>` branch per repository; spec branches merge into it automatically after CI, and one suite PR per repository is the human review point.
 - **Orchestration**: the run lifecycle lives in the core (run engine), with its non-bypassable rules (dependencies, spec committed first, service account, quotas, mandatory suite PR). Strategy is not a plug-in: it is expressed in declarative workflows (suite-level and spec-level steps) and in agent profiles from an agent catalog, configured per project. There is no Planner. The core reads spec state through the `SpecStore` interface, distinct from `TrackerProvider`.
 - **Documents**: each project has one document space, a shared folder of files of any format, mounted read-only and live into its sandboxes. No version history, no MCP tool.
 - **Kubernetes**: no operator or CRDs. The run engine is the only source of truth for run state; Kubernetes is only an executor.
 - **Agents**: no in-house agent tool; LEAF only drives existing tools via `AgentAdapter` (OpenCode covers self-hosted models). An agent is a catalog profile configured for one project (model, sandbox image, MCP tools, budgets), with no identity of its own.
-- **Spec format**: only the frontmatter (`id`, `title`, `status`, `ticket`, `depends_on`, and optionally `supersedes`) is mandatory; free-form Markdown body with optional templates; identifiers customizable per project.
+- **Spec format**: a directory with a mandatory `SPEC.md`; only its frontmatter (`id`, `title`, `status`, `ticket`, `depends_on`, and optionally `supersedes`) is mandatory; free-form Markdown body with optional templates, and free-form additional files; identifiers customizable per project.
