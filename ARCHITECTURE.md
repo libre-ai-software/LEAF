@@ -82,7 +82,7 @@ The core does only six things, and every module goes through it to do them. It m
 | Audit | Append-only log of every mutation and every agent action (tool called, file modified, command), with the human identity that triggered it | Hash-chained table + SIEM export (OTLP, syslog, S3) |
 | Event bus | All modules communicate through typed events (`ticket.ready`, `run.finished`, `pr.merged`) | Locally: in-process; on K8s: NATS JetStream |
 | Run engine | Lifecycle of each run and rules no module can bypass (see below); durable execution: crash recovery, timeouts, retries, human approvals | Temporal or Restate; Postgres table for the MVP |
-| Secrets | Encrypted vault (AES-256-GCM), on-the-fly injection on the proxy side, never in the sandbox | Native + Vault, AWS/GCP Secret Manager connectors |
+| Secrets | Encrypted vault (AES-256-GCM), on-the-fly injection on the proxy side or use by the core itself (SCM credential for pushes, registry credentials), never in the sandbox | Native + Vault, AWS/GCP Secret Manager connectors |
 
 On top sits a single **public API** (REST + OpenAPI, plus an SSE or WebSocket stream for real time) serving the UI, the CLI and third-party integrations. Nothing bypasses the API: that is what makes the audit reliable.
 
@@ -95,7 +95,7 @@ Specs are never implemented one at a time: they are grouped into a **suite**, an
 1. **Entry check**: via `SpecStore`, it checks that every spec of the suite is `validated` and not flagged as drifted, and that every dependency outside the suite is `implemented`. Otherwise, it refuses to start. Spec links to documents that no longer exist are flagged, without blocking.
 2. **Branches**: via `ScmProvider`, in each repository targeted by a spec of the suite, it creates `suite/<name>` from the main branch, then one `spec/<id>` branch per spec target. The first commit of each spec branch is the spec, under the service account and before any agent action.
 3. **Execution**: it runs the workflow. Spec-level steps run for each spec target, in the order given by `depends_on` (a dependency inside the suite is met once it has merged into the suite branch). Suite-level steps run once per suite. Each execution of a step is a **task**:
-   - `agent` steps run in a sandbox, in one or more **sessions**, via `AgentAdapter`. An agent always acts on a single repository, and the engine enforces quotas and token budget. When the agent needs a human decision, the task becomes `awaiting_human`: the session is suspended with its sandbox kept alive, then resumed where it stopped (ADR 0002).
+   - `agent` steps run in a sandbox, in one or more **sessions**, via `AgentAdapter`. An agent always acts on a single repository, and the engine enforces quotas and token budget. When the agent needs a human decision, the task becomes `awaiting_human`: the session is suspended with its sandbox kept alive, then resumed where it stopped (ADR 0002). The agent only commits; the run engine pushes its commits to the spec branch with the SCM credential, which never enters the sandbox (ADR 0010).
    - `system` steps are done by the engine or a module (wait for CI, run a scanner…).
    - `human` steps are approval gates assigned to a role.
 
@@ -239,14 +239,15 @@ Each session executes in its own ephemeral sandbox, destroyed at the end (or kep
 
 Rules applied at every level:
 
-- **No secrets in the sandbox**: LLM and SCM calls go through an egress proxy that injects credentials. The agent only sees a short-lived token scoped to this run.
-- **Network closed by default**: egress only to the proxy, with a per-project allowlist (npm, PyPI, Maven registries…). NetworkPolicies on K8s.
-- **No direct push**: the agent commits to a dedicated branch; only the SCMs module opens the PR, under a service account.
+- **No secrets in the sandbox**: LLM calls go through an egress proxy that injects credentials; the agent only sees a short-lived token scoped to this run. The SCM credential (PAT, app or OAuth token) is held only by the core's vault and never enters a sandbox.
+- **Network closed by default**: egress only through the proxy, which enforces **network rules**: `allow` or `deny` rules on domain names (wildcards and optional port, no raw IPs), set per organization and per project. Everything is denied unless a rule allows it, a project can only narrow what its organization allows, and `deny` wins. Every denied connection is recorded in the audit log. NetworkPolicies on K8s, and the sandbox's Docker network locally, only force all traffic through the proxy.
+- **No direct push (ADR 0010)**: the agent only commits in its workspace, and the sandbox has no route to the SCM. The run engine takes the commits out through the sandbox's control channel and pushes them with the SCM credential, always to the branch it chose for the task: at the end of the task, before a suspension, and at periodic checkpoints. It refuses to push rewritten history, changes to the spec's directory, changes to CI configuration (unless the agent is allowed to), or commits not authored by the service account. Commits carry trailers naming the agent, the session and the human who started the run, and are not signed. Only the SCMs module opens the PR, under a service account.
+- **Docker access (ADR 0011)**: off by default, enabled per agent. A session with Docker access gets its own Docker daemon inside its sandbox (Sysbox at the Standard level, gVisor at Hardened, Kata at Strong), never the host's socket. Its containers count against the session's quotas and follow its network rules; image pulls go through the organization's registry mirror. Pushing images is not allowed.
 - **Quotas**: CPU, memory, disk, maximum duration and token budget per session, added up per task and run; exceeding them = clean stop and an audit event.
 - **Full traceability**: every executed command and every tool call is recorded in the audit log, tied to the person who launched the run.
-- **Signed base images**: environments defined by devcontainer.json, built and scanned by the platform. The base image ships document extractors (PDF, Office, spreadsheets) so agents can read the Document space.
+- **Sandbox images (ADR 0012)**: each repository sets a default sandbox image, which an agent can override. It is either a registry reference pinned by digest or a `devcontainer.json` built by the platform, and it is scanned before its first use. It only carries the repository's toolchain, plus `git` and a shell: LEAF adds its own tooling at sandbox start from a read-only mount (the agent tool, the document extractors for PDF, Office and spreadsheets, and `dockerd` when Docker access is on).
 
-Locally, gVisor also works with Docker Engine on Linux; on macOS and Windows, the Standard level remains the default.
+Locally, gVisor also works with Docker Engine on Linux; on macOS and Windows, the Standard level remains the default. Docker access at the Standard level needs Sysbox on a Linux kernel: on macOS, inside a Lima or Colima VM (to be confirmed by a proof of concept, ADR 0011); on Windows, inside WSL2.
 
 ## End-to-end spec-driven flow
 
@@ -283,7 +284,8 @@ The same code deploys in two topologies: a single container to get started with 
 | Processes | One "all-in-one" Node process (API, workers, UI) | API, workers, scheduler, LLM gateway, modules: separate Deployments |
 | Database | SQLite or Postgres in a container | Managed Postgres or CloudNativePG |
 | Event bus | In-memory | NATS JetStream |
-| Sandboxes | Sibling containers via the Docker socket (or Sysbox / gVisor) | One pod per session, created by workers via the Kubernetes API, gVisor or Kata RuntimeClass |
+| Sandboxes | Sibling containers started by LEAF via the host's Docker socket, which is never exposed to a sandbox (Sysbox or gVisor runtime for Docker access) | One pod per session, created by workers via the Kubernetes API, gVisor or Kata RuntimeClass |
+| Registry mirror | Pull-through cache container | Pull-through cache Deployment |
 | Storage | Local volume | S3-compatible bucket (artifacts, logs, snapshots) |
 | Document spaces | Local volume, bind-mounted read-only into sandboxes | ReadWriteMany PVC (NFS, CephFS, EFS…), mounted read-only with `subPath: <project>` |
 | SSO | Local user or OIDC | OIDC / SAML + SCIM |
@@ -334,7 +336,7 @@ The MVP must prove the full ticket → spec → PR loop on a single SCM before e
 3. **v1.0**: SAML + SCIM, pre-warmed sandbox pools on K8s, Kata/Firecracker, SIEM export, multi-tenancy, signed module registry, code editing in the UI.
 4. **After v1**: import into the Specs & tickets module, to sync and rebuild specs from SCM issues or from specs already present in a repository.
 
-All initial open questions are settled. Still to evaluate: agent-sandbox's maturity for pre-warmed pools on K8s.
+All initial open questions are settled. Still to evaluate: agent-sandbox's maturity for pre-warmed pools on K8s, and, through a proof of concept, Docker access on macOS with Lima or Colima running Sysbox or gVisor (ADR 0011).
 
 Decisions made:
 
@@ -346,5 +348,6 @@ Decisions made:
 - **Orchestration**: the run lifecycle lives in the core (run engine), with its non-bypassable rules (dependencies, spec committed first, service account, quotas, mandatory suite PR). Strategy is not a plug-in: it is expressed in declarative workflows (suite-level and spec-level steps) and in agent profiles from an agent catalog, configured per project. There is no Planner. The core reads spec state through the `SpecStore` interface, distinct from `TrackerProvider`.
 - **Documents**: each project has one document space, a shared folder of files of any format, mounted read-only and live into its sandboxes. No version history, no MCP tool.
 - **Kubernetes**: no operator or CRDs. The run engine is the only source of truth for run state; Kubernetes is only an executor.
-- **Agents**: no in-house agent tool; LEAF only drives existing tools via `AgentAdapter` (OpenCode covers self-hosted models). An agent is a catalog profile configured for one project (model, sandbox image, MCP tools, budgets), with no identity of its own.
+- **Agents**: no in-house agent tool; LEAF only drives existing tools via `AgentAdapter` (OpenCode covers self-hosted models). An agent is a catalog profile configured for one project (model, MCP tools, budgets, optional sandbox image override, Docker access), with no identity of its own.
+- **Sandboxing**: the SCM credential stays in the core and the run engine pushes the agent's commits (ADR 0010); Docker access through a Docker daemon per session, inside the sandbox (ADR 0011); sandbox images set per repository, pinned and scanned, with LEAF tooling added at start (ADR 0012); network rules per organization and project, default deny, `deny` wins.
 - **Spec format**: a directory with a mandatory `SPEC.md`; only its frontmatter (`id`, `title`, `status`, `ticket`, `depends_on`, and optionally `supersedes`) is mandatory; free-form Markdown body with optional templates, and free-form additional files; identifiers customizable per project.
