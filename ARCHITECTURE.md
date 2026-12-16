@@ -247,7 +247,7 @@ Rules applied at every level:
 - **Full traceability**: every executed command and every tool call is recorded in the audit log, tied to the person who launched the run.
 - **Sandbox images (ADR 0012)**: each repository sets a default sandbox image, which an agent can override. It is either a registry reference pinned by digest or a `devcontainer.json` built by the platform, and it is scanned before its first use. It only carries the repository's toolchain, plus `git` and a shell: LEAF adds its own tooling at sandbox start from a read-only mount (the agent tool, the document extractors for PDF, Office and spreadsheets, and `dockerd` when Docker access is on).
 
-Locally, gVisor also works with Docker Engine on Linux; on macOS and Windows, the Standard level remains the default. Docker access at the Standard level needs Sysbox, on Linux hosts only.
+Locally, gVisor also works with Docker Engine on Linux; on macOS and Windows, the Standard level remains the default. Docker access at the Standard level needs Sysbox on a Linux kernel: on macOS, inside a Lima or Colima VM (to be confirmed by a proof of concept, ADR 0011); on Windows, inside WSL2.
 
 ## End-to-end spec-driven flow
 
@@ -336,7 +336,7 @@ The MVP must prove the full ticket → spec → PR loop on a single SCM before e
 3. **v1.0**: SAML + SCIM, pre-warmed sandbox pools on K8s, Kata/Firecracker, SIEM export, multi-tenancy, signed module registry, code editing in the UI.
 4. **After v1**: import into the Specs & tickets module, to sync and rebuild specs from SCM issues or from specs already present in a repository.
 
-All initial open questions are settled. Still to evaluate: agent-sandbox's maturity for pre-warmed pools on K8s.
+All initial open questions are settled. Still to evaluate: agent-sandbox's maturity for pre-warmed pools on K8s, and, through a proof of concept, Docker access on macOS with Lima or Colima running Sysbox or gVisor (ADR 0011).
 
 Decisions made:
 

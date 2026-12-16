@@ -34,7 +34,9 @@ Agents need Docker to run containers for tests (Testcontainers, `docker compose 
 
 ## Consequences
 
-- Local installations that want Docker access at the Standard level need Sysbox installed on a Linux host. On macOS and Windows, Docker access needs Docker Desktop with a runtime that supports nesting, or is unavailable.
+- Local installations that want Docker access at the Standard level need Sysbox installed on a Linux host.
+- macOS has no Linux kernel, so Docker access there means running LEAF inside an open-source Linux VM, Lima or Colima (an Ubuntu VM), with Sysbox or gVisor installed in it. The Strong level (Kata) also needs nested virtualization, which Apple's Virtualization framework offers only on M3 chips or later with macOS 15 or later. **This is not proven yet: a proof of concept with Lima or Colima on macOS must confirm it is feasible** before Docker access is promised on macOS. Docker Desktop's own nesting (Enhanced Container Isolation) is not an option, since it is neither open source nor free.
+- On Windows, the same applies inside WSL2, which has a real Linux kernel.
 - Kubernetes nodes need a RuntimeClass for gVisor or Kata to offer Docker access.
 - Sessions with Docker access start slower and use more memory and disk. Disk quotas must account for pulled and built images.
 - The Registry mirror becomes part of a LEAF installation, and of the air-gapped setup.
