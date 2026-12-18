@@ -88,26 +88,67 @@ On top sits a single **public API** (REST + OpenAPI, plus an SSE or WebSocket st
 
 ### The run engine
 
-The run lifecycle lives in the core because its rules are product and security guarantees: a third-party module must not be able to bypass them. The engine, however, contains no strategy: what happens during a run is described by the project's **workflow**, a declarative YAML file of steps (ADR 0006), and each step names an **agent** configured by the project from a profile of an **agent catalog** (ADR 0005).
+The run lifecycle lives in the core because its rules are product and security guarantees: a third-party module must not be able to bypass them. The engine, however, contains no strategy: what happens during a run is described by the project's **workflow**, a declarative YAML file of steps, and each step names an **agent** configured by the project from a profile of an **agent catalog** (see [Workflows and agents](#workflows-and-agents)).
 
-Specs are never implemented one at a time: they are grouped into a **suite**, and a **run** is one implementation attempt of a suite (ADR 0003). For each run, the engine always goes through the same stages:
+Specs are never implemented one at a time: they are grouped into a **suite**, and a **run** is one implementation attempt of a suite. For each run, the engine always goes through the same stages:
 
-1. **Entry check**: via `SpecStore`, it checks that every spec of the suite is `validated` and not flagged as drifted, and that every dependency outside the suite is `implemented`. Otherwise, it refuses to start. Spec links to documents that no longer exist are flagged, without blocking.
+1. **Entry check**: via `SpecStore`, it checks that every spec of the suite is `validated` and not flagged as drifted, and that every dependency outside the suite is `implemented`. It also checks that every sandbox image the run needs has passed its scan, and that the project's isolation level can provide Docker access to every agent that has it. Otherwise, it refuses to start, with the reason. Spec links to documents that no longer exist are flagged, without blocking.
 2. **Branches**: via `ScmProvider`, in each repository targeted by a spec of the suite, it creates `suite/<name>` from the main branch, then one `spec/<id>` branch per spec target. The first commit of each spec branch is the spec, under the service account and before any agent action.
 3. **Execution**: it runs the workflow. Spec-level steps run for each spec target, in the order given by `depends_on` (a dependency inside the suite is met once it has merged into the suite branch). Suite-level steps run once per suite. Each execution of a step is a **task**:
-   - `agent` steps run in a sandbox, in one or more **sessions**, via `AgentAdapter`. An agent always acts on a single repository, and the engine enforces quotas and token budget. When the agent needs a human decision, the task becomes `awaiting_human`: the session is suspended with its sandbox kept alive, then resumed where it stopped (ADR 0002). The agent only commits; the run engine pushes its commits to the spec branch with the SCM credential, which never enters the sandbox (ADR 0010).
+   - `agent` steps run in a sandbox, in one or more **sessions**, via `AgentAdapter`. An agent always acts on a single repository, and the engine enforces quotas and token budget. When the agent needs a human decision, the task becomes `awaiting_human`: the session is suspended with its sandbox kept alive, then resumed where it stopped (see [Agent sandboxing](#agent-sandboxing)). The agent only commits; the run engine pushes its commits to the spec branch with the SCM credential, which never enters the sandbox (see [Push](#push)).
    - `system` steps are done by the engine or a module (wait for CI, run a scanner…).
    - `human` steps are approval gates assigned to a role.
 
-   A step can be blocking, and can loop back to an earlier step on error; a loop-back creates a new task, so every attempt keeps its own audit trail (ADR 0007).
-4. **Merge into the suite**: once a spec target's tasks are done and CI passes, its spec branch merges automatically into the suite branch, and the spec target becomes `awaiting_review`.
-5. **Suite PRs**: once every spec target is `awaiting_review`, it has `ScmProvider` open one PR per repository, from `suite/<name>` to the main branch. These PRs are the only human code-review point. A merged PR makes its spec targets `merged`; a PR closed without merging makes them `rejected`, and a new run of the same suite retries only those.
+   A step can be blocking, and can loop back to an earlier step on error; a loop-back creates a new task, so every attempt keeps its own audit trail. Loop-backs are capped by a maximum number of iterations: reaching it blocks the flow and asks a human.
+4. **Merge into the suite**: once a spec target's tasks are done and CI passes, its spec branch merges automatically into the suite branch, with no human review, and the spec target becomes `awaiting_review`. Merge conflicts between spec branches surface in the suite branch, where the engine handles them.
+5. **Suite PRs**: once every spec target is `awaiting_review`, it has `ScmProvider` open one PR per repository, from `suite/<name>` to the main branch. These PRs are the only human code-review point: fewer PRs than one per spec, each one larger. A merged PR makes its spec targets `merged`; a PR closed without merging makes them `rejected`, without affecting other repositories, so a spec can end up partially merged. A new run of the same suite retries only the `rejected` targets: it deletes and recreates `suite/<name>` from the main branch in the affected repositories and puts those targets back to `pending`. If the fix requires changing a spec, a new spec that `supersedes` it is written, in a new suite, since validated specs never change.
 
 Hooks (`pre-run`, `pre-merge`…) can block an action at any stage.
 
 The run engine is the only source of truth for a run's state. Docker or Kubernetes are only executors: no run state is stored anywhere else (no Kubernetes custom resource).
 
 Spec state remains owned by the Specs & tickets module, which the core queries through the `SpecStore` interface. It is distinct from `TrackerProvider`, which is reserved for synchronization with external trackers (Jira, Linear, SCM issues).
+
+### Workflows and agents
+
+A **workflow** is a fixed, declarative YAML configuration of the steps of a run, at two levels:
+
+- **Suite-level** steps run once per suite, for example opening the suite PRs. A suite-level `agent` step runs once per repository of the suite, on that repository's `suite/<name>` branch.
+- **Spec-level** steps run for each spec target, for example implement → code review → security review.
+
+Each step has a kind (`agent`, `system` or `human`); an `agent` step names its agent. A step can be marked `blocking`, meaning the flow stops until it succeeds, and can name a step to loop back to on error (`on_error`). The order between specs comes from `depends_on`, worked out by the engine; a workflow only orders the steps within one spec or one suite. Splitting a spec into smaller pieces, when needed, is itself a step, for example a `plan` step with its own agent. A workflow cannot remove the engine's rules (entry check, spec committed first, service account, quotas, suite PRs).
+
+```yaml
+# illustrative shape
+id: production
+suite:
+  steps:
+    - id: open-suite-prs
+      kind: system
+spec:
+  steps:
+    - id: implement
+      kind: agent
+      agent: implementer
+    - id: code-review
+      kind: agent
+      agent: code-reviewer
+      blocking: true
+      on_error: implement
+    - id: security-review
+      kind: agent
+      agent: security-reviewer
+      blocking: true
+      on_error: implement
+```
+
+An **agent** always acts on a single repository; it can read the other repositories of the suite only through a read-only MCP tool. It is a profile from an **agent catalog**, configured for one project:
+
+- **Agent catalog**: a git repository, loaded by the core at startup, that holds agent profiles and their skills. A profile contains only the raw profile (system prompt and instructions) and its skills; no model, sandbox image, MCP tools or budgets. Profiles are versioned as code and reviewed like any other code; changing the catalog requires restarting the core. LEAF ships a base catalog as a separate repository. Which catalog fits depends on the workflow: a prototype doesn't need the reviewer agents (code, security, accessibility) that production work does. A catalog is not a project repository: specs never target it.
+- **Project configuration**: the project adds the model, MCP tools, budgets, Docker access and, optionally, a sandbox image that overrides the repository's. It keeps a version history of each agent's system prompt: when the catalog publishes a new profile version, the agent updates automatically, and earlier versions stay available to return to. Since a profile can change between runs, each run records, when it starts, the exact settings of every agent it uses (profile version and project settings).
+- **Identity**: an agent has none of its own. Its commits and actions are recorded under the service account, together with the human who started the run.
+
+An agent adapter drives a tool (Claude Code, Codex…) and is not an agent; the model is a setting of the agent.
 
 ## Base modules
 
@@ -116,7 +157,7 @@ Seven modules shipped out of the box, each replaceable by a third-party implemen
 | Module | What it does | Implemented interface |
 | --- | --- | --- |
 | **Specs & tickets** | Epics, tickets, spec editor (a spec is a directory: a `SPEC.md` plus optional Markdown files and images; drafts in the module, final versions in the repository; mandatory frontmatter in `SPEC.md`, free-form body with optional templates, EARS for example), ticket ↔ spec ↔ PR links | `SpecStore`, `TrackerProvider` |
-| **Documents** | The project's document space: a shared folder of files of any format (Markdown, PDF, Office documents…), written through the API or synced from an outside system (Confluence, Notion…), and mounted read-only and live into every sandbox of the project (ADRs 0004, 0008) | `DocumentStore` |
+| **Documents** | The project's document space: a shared folder of files of any format (Markdown, PDF, Office documents…), written through the API or synced from an outside system (Confluence, Notion…), and mounted read-only and live into every sandbox of the project (see [Document space](#document-space)) | `DocumentStore` |
 | **Code workspace** | Clone, file tree, file reading and editing, diff, search (ripgrep + symbol index via LSP/tree-sitter), terminal; usable by a human in the UI as well as by an agent | `WorkspaceProvider` |
 | **SCMs** | GitHub, GitLab, Bitbucket Cloud and Data Center, Gitea: app/OAuth auth, webhooks, branches, PR/MR, CI statuses, review comments | `ScmProvider` |
 | **Agent adapters** | Drive Claude Code, Codex, OpenCode, Gemini CLI or an in-house agent through a common protocol (ACP or equivalent); an adapter drives a tool and is not an agent | `AgentAdapter` |
@@ -127,10 +168,10 @@ The Specs & tickets module is the most differentiating: it can run standalone (i
 
 ### Spec lifecycle: validated in LEAF, committed with its implementation
 
-A spec belongs to a project and targets one or more of its repositories (ADR 0001). It is validated in the Specs & tickets module, and only enters each targeted repository when its implementation starts, in the same branch as the code.
+A spec belongs to a project and targets one or more of its repositories. It is validated in the Specs & tickets module, and only enters each targeted repository when its implementation starts, in the same branch as the code.
 
 1. **Draft (`draft`)**: the spec lives in the Specs & tickets module: all its files, `SPEC.md`, other Markdown files and images alike, with their history and comments. The UI editor saves them there. Nothing is written to the repository.
-2. **Optional draft sync**: a per-project option publishes draft specs to the associated SCM's ticketing system (GitHub Issues, GitLab Issues…), through its `TrackerProvider` connector. The body of `SPEC.md` becomes the issue's description, and every other file of the spec's directory (other Markdown files, images…) is uploaded as an attachment of the issue, whether `SPEC.md` links to it directly or not. Links to those files, in the description, are rewritten to point to the attachments. Attachments follow the SCM platform's own rules (maximum file size, allowed file types…): a file the platform refuses is left out, the description says so in its place, and the spec is flagged in the UI as partially synced. The sync never blocks the draft. The sync is one-way, from LEAF to the SCM: LEAF remains the owner of the content, and nothing is re-imported from the issue.
+2. **Optional draft sync**: a per-project option publishes draft specs to the associated SCM's ticketing system (GitHub Issues, GitLab Issues…), through its `TrackerProvider` connector. The body of `SPEC.md` becomes the issue's description, and every other file of the spec's directory (other Markdown files, images…) is uploaded as an attachment of the issue, whether `SPEC.md` links to it directly or not. Links to those files, in the description, are rewritten to point to the attachments. Attachments follow the SCM platform's own rules (maximum file size, allowed file types…), which each `TrackerProvider` connector reports: a file the platform refuses is left out, the description says so in its place, and the spec is flagged in the UI as partially synced. The sync never blocks the draft. The sync is one-way, from LEAF to the SCM: LEAF remains the owner of the content, and nothing is re-imported from the issue.
 3. **Validation (`validated`)**: an explicit human action in the module, restricted to authorized roles. It is blocked as long as the frontmatter is invalid, a relative link in one of the spec's Markdown files points to a file missing from the spec's directory (or outside it), the spec's directory exceeds its size limit, unresolved comments remain, a declared dependency does not exist, or the dependencies form a cycle. This is the first checkpoint of the flow, and the only validation of the spec: no spec PR is opened. After validation, the spec no longer changes: none of its files can be added, edited or removed.
 4. **Implementation start (`in_progress`)**: when a run of a suite that contains the spec passes its entry check. In each targeted repository, the run engine commits the spec's whole directory (`specs/<id>/`, with `SPEC.md` and every other file) as the first commit of the spec branch, under the service account and before any agent action. The agent thus finds it in its workspace, and the spec reaches the main branch with the suite PR. Progress is tracked per **spec target**, a (spec, repository) pair: `pending → in_progress → awaiting_review → merged | rejected`.
 5. **Implemented (`implemented`)**: every spec target is `merged`, meaning the suite PRs have reached the main branch of every targeted repository. The spec also stays in the module on the editor side, with the path and commit of its version in each repository. There is no cross-repository atomic merge: a suite PR closed without merging rejects only the spec targets of that repository, and a new run of the same suite retries them.
@@ -149,9 +190,9 @@ A spec declares the specs that must be implemented before it (`depends_on`). The
 - **Within the project**: a spec can depend on any spec of the same project, whatever repositories they target.
 - **Superseded dependency**: if a dependency X is superseded by X′ (`supersedes`), the dependency remains satisfied by X's implementation; it is not automatically carried over to X′. The spec-writing agent decides case by case whether to depend on X′ and adds it if needed.
 
-### Spec format (ADR 0009)
+### Spec format
 
-A spec is a directory (ADR 0009). Only `SPEC.md` is mandatory: it is the entry point, and it references the spec's other files by relative links. Those files can be of any format and are named and arranged freely, for example more detailed Markdown (`technical.md`, `design.md`) or images (screenshots of a prototype, mockups). They all belong to the spec: they are validated with it and frozen with it. Documents from the Document space are linked by path, never copied into a spec.
+A spec is a directory. Only `SPEC.md` is mandatory: it is the entry point, and it references the spec's other files by relative links. Those files can be of any format and are named and arranged freely, for example more detailed Markdown (`technical.md`, `design.md`) or images (screenshots of a prototype, mockups). They all belong to the spec: they are drafted, commented on, validated and frozen with it; the editor lets users add, rename and remove them. Files of a spec are not documents, and documents from the Document space are linked by path, never copied into a spec. A relative link to a file outside the spec's directory blocks validation, whereas a broken link to a document is only flagged: the spec is self-contained and cannot change after validation.
 
 ```
 specs/SPEC-042/
@@ -178,7 +219,7 @@ supersedes: SPEC-017     # optional
 and ![the prototype](img/prototype.png))
 ```
 
-A spec's directory is limited in size: the total of all its files must not exceed **5 MB by default**, configurable per project. The editor refuses a file that would go over the limit. Image descriptions are not required: an agent whose model cannot read images works from the spec's text alone.
+A spec's directory is limited in size: the total of all its files must not exceed **5 MB by default**, configurable per project, which bounds the growth images bring to repositories. The editor refuses a file that would go over the limit. Image descriptions are not required: an agent whose model cannot read images works from the spec's text alone, so the text should carry what the agent must not miss.
 
 Identifiers are customizable: the spec `id` format is configured per project, and any internal identifiers (requirements, criteria) are up to the team, with no platform enforcement.
 
@@ -188,6 +229,17 @@ This split gives:
 - **For the repository**: only specs that are actually implemented enter it, together with the code that realizes them, in the same PR.
 - **For traceability**: from a line of code to the spec via git (commit → PR → spec), down to the requirement when the team uses identifiers, and from the ticket to the drafting history in the database.
 - **For the editor**: all specs, whatever their status, remain viewable in the UI without reading the repository.
+
+### Document space
+
+Each project has exactly one document space, shared by all its repositories: a shared folder holding the project's documents as files of any format (Markdown, text, PDF, Word, spreadsheets…) in a tree of sub-folders. The folder itself is the document space; there is no separate store behind it.
+
+- **Writes**: `DocumentStore` is the API that writes into the folder, from UI uploads or from an agent with an explicit permission. A third-party module (a Confluence or Notion sync, for example) is a job that writes into the folder, not a replacement store. Writes are atomic (temporary file, then rename), so a reader never sees a half-written file.
+- **No version history**: an update overwrites a document and a delete removes it. Teams that need history keep their documents in git or in the system they sync from. The audit log records every change to a document space (add, update, move, delete, with who and when), so the files that existed during a session can be told, though a session's document context cannot be reproduced.
+- **Identity by path**: a document is named by its path, with no other metadata; a move is a delete plus an add. Specs link to documents by path, and broken links are flagged (in the spec view and at the run's entry check) rather than prevented.
+- **Read-only, live mount**: every sandbox mounts its project's whole document space read-only, at a fixed path outside the workspace, so documents never end up in a commit. Changes are visible straight away to running sessions, suspended ones included, without notifying agents; a document can change or disappear while an agent uses it. The whole folder is mounted, never single files, so atomic renames show up inside the sandbox.
+- **No access filtering** inside a space: every agent of the project sees all of it. Anything that must stay hidden does not belong there.
+- **Original files only**: agents read the files as uploaded, with the document extractors (PDF, Office documents, spreadsheets) that LEAF adds to every sandbox.
 
 ## Module system
 
@@ -229,25 +281,39 @@ Modules are published as signed OCI images (cosign), which also serves as the di
 
 ## Agent sandboxing
 
-Each session executes in its own ephemeral sandbox, destroyed at the end (or kept alive while its task awaits a human, ADR 0002). It only sees the repository it works on, plus its project's document space mounted read-only outside the workspace (ADR 0008). The isolation level is chosen per project according to risk.
+Each session executes in its own ephemeral sandbox, destroyed at the end. It only sees the repository it works on, plus its project's document space mounted read-only outside the workspace. The isolation level is chosen per project according to risk.
 
-| Level | Technology | Use |
-| --- | --- | --- |
-| Standard | Container + seccomp + non-root user + read-only filesystem outside the workspace | Local, trusted internal repositories |
-| Hardened | gVisor (runsc) | Default on K8s |
-| Strong | Kata Containers or Firecracker microVM | Multi-tenant, external code, untrusted agents |
+| Level | Technology | Runtime for Docker access | Use |
+| --- | --- | --- | --- |
+| Standard | Container + seccomp + non-root user + read-only filesystem outside the workspace | Sysbox (Linux hosts only) | Local, trusted internal repositories |
+| Hardened | gVisor (runsc) | gVisor | Default on K8s |
+| Strong | Kata Containers or Firecracker microVM | Kata Containers | Multi-tenant, external code, untrusted agents |
+
+While its task is `awaiting_human`, a session is suspended, not ended: its sandbox stays alive (Docker daemon and containers included) and the session resumes exactly where it stopped, with the same process, agent state, working copy and uncommitted files. A maximum wait ends the session and removes everything; the wait counts against quotas differently from active time, and pre-warmed pools and autoscaling account for these idle sandboxes. The run engine's durable execution tracks suspended sessions and routes the human's answer to the right sandbox. If a node or worker crashes, a suspended session is lost, and a new session starts from the branch and the conversation transcript. The audit log records the suspension, the human decision and its author, and the resumption.
 
 Rules applied at every level:
 
 - **No secrets in the sandbox**: LLM calls go through an egress proxy that injects credentials; the agent only sees a short-lived token scoped to this run. The SCM credential (PAT, app or OAuth token) is held only by the core's vault and never enters a sandbox.
 - **Network closed by default**: egress only through the proxy, which enforces **network rules**: `allow` or `deny` rules on domain names (wildcards and optional port, no raw IPs), set per organization and per project. Everything is denied unless a rule allows it, a project can only narrow what its organization allows, and `deny` wins. Every denied connection is recorded in the audit log. NetworkPolicies on K8s, and the sandbox's Docker network locally, only force all traffic through the proxy.
-- **No direct push (ADR 0010)**: the agent only commits in its workspace, and the sandbox has no route to the SCM. The run engine takes the commits out through the sandbox's control channel and pushes them with the SCM credential, always to the branch it chose for the task: at the end of the task, before a suspension, and at periodic checkpoints. It refuses to push rewritten history, changes to the spec's directory, changes to CI configuration (unless the agent is allowed to), or commits not authored by the service account. Commits carry trailers naming the agent, the session and the human who started the run, and are not signed. Only the SCMs module opens the PR, under a service account.
-- **Docker access (ADR 0011)**: off by default, enabled per agent. A session with Docker access gets its own Docker daemon inside its sandbox (Sysbox at the Standard level, gVisor at Hardened, Kata at Strong), never the host's socket. Its containers count against the session's quotas and follow its network rules; image pulls go through the organization's registry mirror. Pushing images is not allowed.
+- **No direct push**: the agent only commits in its workspace, and the sandbox has no route to the SCM; no network rule can open one. The run engine pushes for it (see [Push](#push)). Only the SCMs module opens the PR, under a service account.
+- **Docker access**: off by default, enabled per agent. A session with Docker access gets its own Docker daemon inside its sandbox, through the runtime of its isolation level, never `--privileged` and never the host's socket. It can run containers and build images, but not push images: an image built in a session dies with it. Its containers are nested in the sandbox: they count against the session's quotas, share its network, follow its network rules with no Docker-specific exception, and are destroyed with it. Image pulls go through the organization's **registry mirror**, a pull-through cache that needs no network rule of its own; its upstream registries are set as organization network rules. Sessions with Docker access start slower and use more memory and disk, which disk quotas account for.
 - **Quotas**: CPU, memory, disk, maximum duration and token budget per session, added up per task and run; exceeding them = clean stop and an audit event.
 - **Full traceability**: every executed command and every tool call is recorded in the audit log, tied to the person who launched the run.
-- **Sandbox images (ADR 0012)**: each repository sets a default sandbox image, which an agent can override. It is either a registry reference pinned by digest or a `devcontainer.json` built by the platform, and it is scanned before its first use. It only carries the repository's toolchain, plus `git` and a shell: LEAF adds its own tooling at sandbox start from a read-only mount (the agent tool, the document extractors for PDF, Office and spreadsheets, and `dockerd` when Docker access is on).
+- **Sandbox images**: each repository sets a default sandbox image, which an agent can override (a security reviewer that needs scanners, for example). It is either a registry reference pinned by digest or a `devcontainer.json` in the repository, built by the platform; a tag is resolved to a digest when configured and stays pinned until changed, so every session of a run starts from the same image. Every image is scanned before its first use, and the host pulls it, outside the sandbox and its network rules, with registry credentials kept in the core's vault. An image only carries the repository's toolchain, plus `git` and a shell, so stock images such as `node:22` work: LEAF adds its own tooling at sandbox start from a read-only mount of self-contained binaries that run on glibc and musl bases (the agent tool, the document extractors for PDF, Office and spreadsheets, and `dockerd` when Docker access is on), and updates it without any change to projects or images.
 
-Locally, gVisor also works with Docker Engine on Linux; on macOS and Windows, the Standard level remains the default. Docker access at the Standard level needs Sysbox on a Linux kernel: on macOS, inside a Lima or Colima VM (to be confirmed by a proof of concept, ADR 0011); on Windows, inside WSL2.
+Locally, gVisor also works with Docker Engine on Linux; on macOS and Windows, the Standard level remains the default. Docker access at the Standard level needs Sysbox on a Linux kernel. On Windows, that means WSL2. On macOS, it means running LEAF inside an open-source Linux VM, Lima or Colima, with Sysbox or gVisor installed in it; the Strong level also needs nested virtualization, which Apple's Virtualization framework offers only on M3 chips or later with macOS 15 or later. This is not proven yet: a proof of concept must confirm it before Docker access is promised on macOS. Docker Desktop's Enhanced Container Isolation is not an option, being neither open source nor free.
+
+### Push
+
+The run engine takes the agent's commits out of the workspace through the sandbox's control channel, never through a git remote the agent can see, and pushes them with the SCM credential, always to the branch it chose for the task, never one named by the agent.
+
+- **Push points**: at the end of the task, before a session is suspended (so the human sees the work in progress), and at periodic checkpoints while there are new commits (every 10 minutes by default, configurable). A crashed session loses only the commits made since its last push.
+- **Checks**: the engine refuses to push if the history is not a fast-forward of the last pushed commit (which also protects the spec's first commit), if a commit changes the spec's directory `specs/<id>/`, if a commit changes CI configuration (`.github/workflows/`, `.gitlab-ci.yml`…) unless the agent is explicitly allowed to, or if a commit is not authored by the service account.
+- **Refused push**: at a checkpoint or before a suspension, the reason goes back to the agent, which fixes its history in the same session; nothing is pushed until it is valid. At the end of the task, the task fails and the workflow's loop-back applies.
+- **Authorship**: commits are authored by the service account, with trailers naming the agent, the session and the human who started the run. They are not signed, since no key can enter the sandbox; repositories that require signed commits on every branch must exempt `spec/` and `suite/` branches.
+- **No fetch or pull**: everything the agent needs is in the workspace prepared by the run engine; other repositories are reachable only through the read-only MCP tool.
+
+Secret scanning of commits is not a push check: it is an optional `system` step provided by a module.
 
 ## End-to-end spec-driven flow
 
@@ -336,18 +402,23 @@ The MVP must prove the full ticket → spec → PR loop on a single SCM before e
 3. **v1.0**: SAML + SCIM, pre-warmed sandbox pools on K8s, Kata/Firecracker, SIEM export, multi-tenancy, signed module registry, code editing in the UI.
 4. **After v1**: import into the Specs & tickets module, to sync and rebuild specs from SCM issues or from specs already present in a repository.
 
-All initial open questions are settled. Still to evaluate: agent-sandbox's maturity for pre-warmed pools on K8s, and, through a proof of concept, Docker access on macOS with Lima or Colima running Sysbox or gVisor (ADR 0011).
+Open questions:
 
-Decisions made:
+- The maturity of agent-sandbox for pre-warmed pools on K8s.
+- Docker access on macOS with Lima or Colima running Sysbox or gVisor, to be confirmed by a proof of concept.
+- How a project chooses its agent catalog and its workflow, and where workflows are stored.
+- Signing commits in the core before pushing (it changes commit hashes, so the workspace must then be reset to the pushed history).
+
+Key decisions:
 
 - **Governance**: LEAF remains a free, collaborative project, with no backing company and no managed offering. Funding relies on donations.
 - **Name**: LEAF, for *Libre Extensible Agentic Forge*, the repository name.
 - **Specs**: written and validated in the Specs & tickets module (drafts in the database, optional one-way LEAF → SCM sync). Validation happens only in LEAF, with no spec PR. A spec belongs to a project and can target several of its repositories. A spec is a directory: a mandatory `SPEC.md` plus any other files it needs (Markdown, images…), all validated and frozen together, within a size limit per spec (5 MB by default, configurable per project). It is committed to each targeted repository when its implementation starts, as the first commit of its spec branch, and reaches the main branch with the suite PR. It also stays in the module, and a cron checks that they match (on mismatch: spec flagged as drifted, runs blocked, human arbitration). A validated spec no longer changes: any evolution goes through a new spec (`supersedes`).
 - **Dependencies**: `depends_on` is mandatory in the frontmatter; a spec only starts once its dependencies are implemented, or merged into the suite branch for a dependency in the same suite. Dependencies can cross repositories within a project; a superseded dependency remains satisfied, and the spec-writing agent decides whether to depend on the new version.
 - **Suites**: specs are implemented in suites, through a `suite/<name>` branch per repository; spec branches merge into it automatically after CI, and one suite PR per repository is the human review point.
-- **Orchestration**: the run lifecycle lives in the core (run engine), with its non-bypassable rules (dependencies, spec committed first, service account, quotas, mandatory suite PR). Strategy is not a plug-in: it is expressed in declarative workflows (suite-level and spec-level steps) and in agent profiles from an agent catalog, configured per project. There is no Planner. The core reads spec state through the `SpecStore` interface, distinct from `TrackerProvider`.
+- **Orchestration**: the run lifecycle lives in the core (run engine), with its non-bypassable rules (dependencies, spec committed first, service account, quotas, mandatory suite PR). Strategy is not a plug-in: it is expressed in declarative workflows (suite-level and spec-level steps) and in agent profiles from an agent catalog, configured per project. Splitting a spec, when needed, is a workflow step. The core reads spec state through the `SpecStore` interface, distinct from `TrackerProvider`.
 - **Documents**: each project has one document space, a shared folder of files of any format, mounted read-only and live into its sandboxes. No version history, no MCP tool.
 - **Kubernetes**: no operator or CRDs. The run engine is the only source of truth for run state; Kubernetes is only an executor.
 - **Agents**: no in-house agent tool; LEAF only drives existing tools via `AgentAdapter` (OpenCode covers self-hosted models). An agent is a catalog profile configured for one project (model, MCP tools, budgets, optional sandbox image override, Docker access), with no identity of its own.
-- **Sandboxing**: the SCM credential stays in the core and the run engine pushes the agent's commits (ADR 0010); Docker access through a Docker daemon per session, inside the sandbox (ADR 0011); sandbox images set per repository, pinned and scanned, with LEAF tooling added at start (ADR 0012); network rules per organization and project, default deny, `deny` wins.
+- **Sandboxing**: the SCM credential stays in the core and the run engine pushes the agent's commits; Docker access through a Docker daemon per session, inside the sandbox; sandbox images set per repository, pinned and scanned, with LEAF tooling added at start; network rules per organization and project, default deny, `deny` wins.
 - **Spec format**: a directory with a mandatory `SPEC.md`; only its frontmatter (`id`, `title`, `status`, `ticket`, `depends_on`, and optionally `supersedes`) is mandatory; free-form Markdown body with optional templates, and free-form additional files; identifiers customizable per project.
