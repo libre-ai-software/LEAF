@@ -1,0 +1,60 @@
+# Deployment
+
+[← Architecture overview](../../ARCHITECTURE.md)
+
+The same code deploys in two topologies: a single container to get started with one command, separate services to scale up.
+
+|  | Local (Docker Engine) | Scale (Kubernetes) |
+| --- | --- | --- |
+| Installation | `docker compose up` | Helm chart |
+| Processes | One "all-in-one" Node process (API, workers, UI) | API, workers, scheduler, LLM gateway, modules: separate Deployments |
+| Database | SQLite or Postgres in a container | Managed Postgres or CloudNativePG |
+| Event bus | In-memory | NATS JetStream |
+| Sandboxes | Sibling containers started by LEAF via the host's Docker socket, which is never exposed to a sandbox (Sysbox or gVisor runtime for Docker access) | One pod per session, created by workers via the Kubernetes API, gVisor or Kata RuntimeClass |
+| Registry mirror | Pull-through cache container | Pull-through cache Deployment |
+| Storage | Local volume | S3-compatible bucket (artifacts, logs, snapshots) |
+| Document spaces | Local volume, bind-mounted read-only into sandboxes | ReadWriteMany PVC (NFS, CephFS, EFS…), mounted read-only with `subPath: <project>` |
+| SSO | Local user or OIDC | OIDC / SAML + SCIM |
+| Scaling | Vertical | Worker autoscaling based on the queue (KEDA) |
+
+No operator or custom resources (CRDs): workers directly create each session's pod and its NetworkPolicy via the Kubernetes API, and third-party modules are Deployments declared in the Helm chart. The run engine thus remains the only source of truth for run state, with no duplicate state in etcd.
+
+A pool of pre-warmed sandboxes cuts run startup to a few seconds. It can rely on agent-sandbox (a `kubernetes-sigs` project, Apache 2.0, designed for agent sandboxes and their pre-warmed pools) if its evaluation is conclusive, or on a pod pool maintained by the scheduler.
+
+To plan from the start: an air-gap-compatible chart (mirrored images, self-hosted models via vLLM or Ollama), and a namespace-based multi-tenant mode.
+
+## Agent sandboxing
+
+Each session executes in its own ephemeral sandbox, destroyed at the end. It only sees the repository it works on, plus its project's document space mounted read-only outside the workspace. The isolation level is chosen per project according to risk.
+
+| Level | Technology | Runtime for Docker access | Use |
+| --- | --- | --- | --- |
+| Standard | Container + seccomp + non-root user + read-only filesystem outside the workspace | Sysbox (Linux hosts only) | Local, trusted internal repositories |
+| Hardened | gVisor (runsc) | gVisor | Default on K8s |
+| Strong | Kata Containers or Firecracker microVM | Kata Containers | Multi-tenant, external code, untrusted agents |
+
+While its task is `awaiting_human`, a session is suspended, not ended: its sandbox stays alive (Docker daemon and containers included) and the session resumes exactly where it stopped, with the same process, agent state, working copy and uncommitted files. A maximum wait ends the session and removes everything; the wait counts against quotas differently from active time, and pre-warmed pools and autoscaling account for these idle sandboxes. The run engine's durable execution tracks suspended sessions and routes the human's answer to the right sandbox. If a node or worker crashes, a suspended session is lost, and a new session starts from the branch and the conversation transcript. The audit log records the suspension, the human decision and its author, and the resumption.
+
+Rules applied at every level:
+
+- **No secrets in the sandbox**: LLM calls go through an egress proxy that injects credentials; the agent only sees a short-lived token scoped to this run. The SCM credential (PAT, app or OAuth token) is held only by the core's vault and never enters a sandbox.
+- **Network closed by default**: egress only through the proxy, which enforces **network rules**: `allow` or `deny` rules on domain names (wildcards and optional port, no raw IPs), set per organization and per project. Everything is denied unless a rule allows it, a project can only narrow what its organization allows, and `deny` wins. Every denied connection is recorded in the audit log. NetworkPolicies on K8s, and the sandbox's Docker network locally, only force all traffic through the proxy.
+- **No direct push**: the agent only commits in its workspace, and the sandbox has no route to the SCM; no network rule can open one. The run engine pushes for it (see [Push](#push)). Only the SCMs module opens the PR, under a service account.
+- **Docker access**: off by default, enabled per agent. A session with Docker access gets its own Docker daemon inside its sandbox, through the runtime of its isolation level, never `--privileged` and never the host's socket. It can run containers and build images, but not push images: an image built in a session dies with it. Its containers are nested in the sandbox: they count against the session's quotas, share its network, follow its network rules with no Docker-specific exception, and are destroyed with it. Image pulls go through the organization's **registry mirror**, a pull-through cache that needs no network rule of its own; its upstream registries are set as organization network rules. Sessions with Docker access start slower and use more memory and disk, which disk quotas account for.
+- **Quotas**: CPU, memory, disk and maximum duration per session, added up per task and run; exceeding them = clean stop and an audit event. Token usage is recorded per session and added up the same way, but token budgets belong to the organization and project and are enforced by the LLM gateway. There is deliberately no token cap per session or per agent: the maximum duration bounds a runaway session.
+- **Full traceability**: every executed command and every tool call is recorded in the audit log, tied to the person who launched the run.
+- **Sandbox images**: each repository sets a default sandbox image, which an agent can override (a security reviewer that needs scanners, for example). It is either a registry reference pinned by digest or a `devcontainer.json` in the repository, built by the platform; a tag is resolved to a digest when configured and stays pinned until changed, so every session of a run starts from the same image. Every image is scanned before its first use, and the host pulls it, outside the sandbox and its network rules, with registry credentials kept in the core's vault. An image only carries the repository's toolchain, plus `git` and a shell, so stock images such as `node:22` work: LEAF adds its own tooling at sandbox start from a read-only mount of self-contained binaries that run on glibc and musl bases (the agent tool, the document extractors for PDF, Office and spreadsheets, and `dockerd` when Docker access is on), and updates it without any change to projects or images.
+
+Locally, gVisor also works with Docker Engine on Linux; on macOS and Windows, the Standard level remains the default. Docker access at the Standard level needs Sysbox on a Linux kernel. On Windows, that means WSL2. On macOS, it means running LEAF inside an open-source Linux VM, Lima or Colima, with Sysbox or gVisor installed in it; the Strong level also needs nested virtualization, which Apple's Virtualization framework offers only on M3 chips or later with macOS 15 or later. This is not proven yet: a proof of concept must confirm it before Docker access is promised on macOS. Docker Desktop's Enhanced Container Isolation is not an option, being neither open source nor free.
+
+### Push
+
+The run engine takes the agent's commits out of the workspace through the sandbox's control channel, never through a git remote the agent can see, and pushes them with the SCM credential, always to the branch it chose for the task, never one named by the agent.
+
+- **Push points**: at the end of the task, before a session is suspended (so the human sees the work in progress), and at periodic checkpoints while there are new commits (every 10 minutes by default, configurable). A crashed session loses only the commits made since its last push.
+- **Checks**: the engine refuses to push if the history is not a fast-forward of the last pushed commit (which also protects the spec's first commit), if a commit changes the spec's directory `specs/<id>/` or the workflow in `.leaf/` (never allowed), if the task's step has `commits: false`, if a commit changes CI configuration (`.github/workflows/`, `.gitlab-ci.yml`…) unless the agent is explicitly allowed to, or if a commit is not authored by the service account.
+- **Refused push**: at a checkpoint or before a suspension, the reason goes back to the agent, which fixes its history in the same session; nothing is pushed until it is valid. At the end of the task, the task fails and the workflow's loop-back applies.
+- **Authorship**: commits are authored by the service account, with trailers naming the agent, the session and the human who started the run. They are not signed, since no key can enter the sandbox; repositories that require signed commits on every branch must exempt `spec/` and `suite/` branches.
+- **No fetch or pull**: everything the agent needs is in the workspace prepared by the run engine; other repositories are reachable only through the read-only MCP tool.
+
+Secret scanning of commits is not a push check: it is an optional `system` step provided by a module.
