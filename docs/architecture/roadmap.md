@@ -12,7 +12,7 @@ The MVP must prove the full ticket → spec → PR loop on a single SCM before e
 Open questions:
 
 - The maturity of agent-sandbox for pre-warmed pools on K8s.
-- Docker access on macOS with Lima or Colima running Sysbox or gVisor, to be confirmed by a proof of concept.
+- Docker access on macOS with Lima or Colima running Sysbox or gVisor, to be confirmed by a proof of concept. Until then, the Weak isolation level gives Docker access on Docker Desktop.
 - How a project chooses its agent catalog and its workflow, and where workflows are stored.
 - Signing commits in the core before pushing (it changes commit hashes, so the workspace must then be reset to the pushed history).
 
