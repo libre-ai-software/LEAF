@@ -24,13 +24,3 @@ All files have transparent backgrounds except `leaf-icon.svg`. Text is converted
 ## Typeface
 
 Space Grotesk (SIL Open Font License): Bold for the wordmark, Medium for the tagline.
-
-## Rebuilding the SVGs
-
-`build_logos.py` generates every SVG in this folder: the tagline, colours and type settings are defined at its top. After changing them, run:
-
-```sh
-uv run assets/brand/build_logos.py
-```
-
-Without uv, install `fonttools` and `brotli` and run it with `python3`. Add `--check` to only report out-of-date SVGs. The script downloads Space Grotesk once from a pinned npm package and checks it against its published hash.
