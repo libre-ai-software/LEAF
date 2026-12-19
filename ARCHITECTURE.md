@@ -1,10 +1,10 @@
-# Architecture — LEAF: Libre Extensible Agentic Forge
+# Architecture — LEAF: Libre Extensible Agentic Factory
 
 Dec 4, 2026 · @Xavier
 
 ## Vision and principles
 
-LEAF (Libre Extensible Agentic Forge) is a 100% MIT-licensed orchestration platform for coding agents, where the spec is the central object: a ticket carries a specification, agents execute it in isolated sandboxes, and every action is traced. It runs on a workstation via Docker and scales out on Kubernetes without code changes.
+LEAF (Libre Extensible Agentic Factory) is a 100% MIT-licensed orchestration platform for coding agents, where the spec is the central object: a ticket carries a specification, agents execute it in isolated sandboxes, and every action is traced. It runs on a workstation via Docker and scales out on Kubernetes without code changes.
 
 - **Fully MIT**: SSO, audit, RBAC and integrations are part of the core, not of an enterprise edition. This is the difference from OpenHands, Coder or Archestra.
 - **Small core, everything else in modules**: the core knows nothing about GitHub, Jira or Claude Code. It exposes interfaces that modules implement.
