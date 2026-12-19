@@ -7,5 +7,5 @@
 
 # LEAF: Libre Extensible Agentic Factory
 
-Enterprise grade modular agentic software factory, ready to take on any workflow.
+Open-source orchestration for coding agents, from spec to pull request.
 
