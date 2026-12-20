@@ -62,4 +62,4 @@ The run engine takes the agent's commits out of the workspace through the sandbo
 - **Authorship**: commits are authored by the service account, with trailers naming the agent, the session and the human who started the run. They are not signed, since no key can enter the sandbox; repositories that require signed commits on every branch must exempt `spec/` and `suite/` branches.
 - **No fetch or pull**: everything the agent needs is in the workspace prepared by the run engine; other repositories are reachable only through the read-only MCP tool.
 
-Secret scanning of commits is not a push check: it is an optional `system` step provided by a module.
+Secret scanning of commits is not a push check: it is an optional workflow step.

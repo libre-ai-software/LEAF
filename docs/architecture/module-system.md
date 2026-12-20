@@ -29,9 +29,10 @@ Two execution modes, from most integrated to most isolated:
 Proposed extension points:
 
 - **Providers**: implementations of core interfaces (specs, documents, SCM, tracker, agent, model, secrets, storage).
-- **Workflow steps**: new `system` steps that workflows can use (security scan, doc generation…); review by a second agent is an `agent` step with its own agent.
 - **Hooks**: reactions to events (notifications, syncs, metrics). They cannot block an action: a check that must block is a workflow step.
 - **UI panels**: web components loaded into defined slots of the interface.
 - **MCP tools**: each module can expose tools to agents through an MCP server filtered by the gateway, for example read-only access to the other repositories of the suite. Documents are not an MCP tool: they are mounted as files.
+
+Modules cannot add workflow steps: only the core provides `system` steps.
 
 Modules are published as signed OCI images (cosign), which also serves as the distribution registry.
