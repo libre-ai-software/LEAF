@@ -13,7 +13,7 @@ Open questions:
 
 - The maturity of agent-sandbox for pre-warmed pools on K8s.
 - Docker access on macOS with Lima or Colima running Sysbox or gVisor, to be confirmed by a proof of concept. Until then, the Weak isolation level gives Docker access on Docker Desktop.
-- How a project chooses its agent catalog and its workflow, and where workflows are stored.
+- How a project chooses its agent catalog and its workflow, and where workflows are stored. The intended direction is to configure workflows per repository in LEAF itself (UI and API) rather than in `.leaf/workflow.yaml`. That affects `version`, the entry check and the `.leaf/` push check. It is also why a `script` step can turn on Docker access (`docker: true`) with no project setting: the workflow will no longer be editable by anyone who can merge to main.
 - Signing commits in the core before pushing (it changes commit hashes, so the workspace must then be reset to the pushed history).
 
 Key decisions:

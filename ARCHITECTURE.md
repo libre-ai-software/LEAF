@@ -82,7 +82,7 @@ flowchart LR
   V -->|validated| S["Suite<br/>group of specs"]
   S --> G["Run engine entry check:<br/>outside dependencies implemented, no drift"]
   G --> B["Suite and spec branches<br/>spec commit first"]
-  B --> R["Workflow steps<br/>agents in sandboxes"]
+  B --> R["Workflow steps<br/>agents and scripts in sandboxes"]
   R --> CI{{"② CI"}}
   CI -->|auto-merge| SBR["Suite branch"]
   SBR --> PR["One suite PR per repository<br/>service account"]

@@ -33,6 +33,6 @@ Proposed extension points:
 - **UI panels**: web components loaded into defined slots of the interface.
 - **MCP tools**: each module can expose tools to agents through an MCP server filtered by the gateway, for example read-only access to the other repositories of the suite. Documents are not an MCP tool: they are mounted as files.
 
-Modules cannot add workflow steps: only the core provides `system` steps.
+Modules cannot add workflow steps: only the core provides `system` steps, and `script` steps are defined inline in each workflow.
 
 Modules are published as signed OCI images (cosign), which also serves as the distribution registry.

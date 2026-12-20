@@ -21,11 +21,12 @@ The run lifecycle lives in the core because its rules are product and security g
 
 Specs are never implemented one at a time: they are grouped into a **suite**. Starting a suite starts one **run** per repository its specs target: a run is one implementation attempt of a suite in one repository, and the runs of a suite are fully independent (a block or failure in one never stops another). For each run, the engine always goes through the same stages:
 
-1. **Entry check**: via `SpecStore`, it checks that every spec of the suite is `validated` and not flagged as drifted, and that every dependency outside the suite is `implemented`. It also checks that every sandbox image the run needs has passed its scan, and that the project's isolation level can provide Docker access to every agent that has it. Otherwise, it refuses to start, with the reason. Spec links to documents that no longer exist are flagged, without blocking.
+1. **Entry check**: via `SpecStore`, it checks that every spec of the suite is `validated` and not flagged as drifted, and that every dependency outside the suite is `implemented`. It also checks that every sandbox image the run needs has passed its scan, and that the project's isolation level can provide Docker access to every agent that has it and to every `script` step with `docker: true`. Otherwise, it refuses to start, with the reason. Spec links to documents that no longer exist are flagged, without blocking.
 2. **Branches**: via `ScmProvider`, in the run's repository, it creates `suite/<name>` from the main branch. Each `spec/<id>` branch is created later, when its spec target starts, from the current state of `suite/<name>`, so it already contains the specs merged before it. The first commit of each spec branch is the spec, under the service account and before any agent action.
 3. **Execution**: it runs the workflow. Suite-level steps run once per run, in two phases: `suite.before` steps run before any spec-level step, and `suite.after` steps run once every spec branch of the run has merged into the suite branch (stage 4). Spec-level steps run for each spec target of the run, in the order given by `depends_on` (a dependency inside the suite only orders spec targets of the same repository: it is met once it has merged into the run's suite branch; between specs that share no repository it orders nothing, since the validated spec is the contract and the agent can read the other repository through the read-only MCP tool). Each execution of a step is a **task**:
    - `agent` steps run in a sandbox, in one or more **sessions**, via `AgentHarness`. An agent always acts on a single repository, and the engine enforces the sandbox quotas, while the LLM gateway enforces the token budgets of the project and organization. When the agent needs a human decision, or the LLM gateway refuses calls because the project's or organization's token budget has run out, the task becomes `awaiting_human`: the session is suspended with its sandbox kept alive, then resumed where it stopped (see [Agent sandboxing](deployment.md#agent-sandboxing)), for instance once the budget is raised. The agent only commits; the run engine pushes its commits to the spec branch with the SCM credential, which never enters the sandbox (see [Push](deployment.md#push)).
-   - `system` steps are done by the engine itself (wait for CI, run a scanner…). Only the core provides `system` steps: modules cannot add any.
+   - `script` steps run a fixed shell `command` in a sandbox, with no agent and no session (tests, a linter, a scanner…). Each task gets one sandbox of its own, started for the task and destroyed when the command exits, holding a fresh checkout of the task's branch at its current head (`spec/<id>` at spec level, `suite/<name>` at suite level). The command runs with `sh -c` from the workspace root. Exit code `0` makes the task `succeeded`. Any other exit code, an expired `timeout` or a sandbox crash makes it `failed`, and the normal failure rules apply. A script never commits: anything it changes in the workspace is discarded. Its sandbox follows the same rules as an agent's (quotas, network rules, read-only document space, no secrets), with Docker access only when the step sets `docker: true`, and quotas and audit entries are recorded on the task. Workflows define scripts inline: modules cannot add any.
+   - `system` steps are done by the engine itself, with no sandbox (wait for CI…). Only the core provides `system` steps: modules cannot add any.
    - `human` steps are approval gates: any human of the project can approve or reject, with no role assignment, and the audit trail records who decided. Approval makes the task `succeeded`; rejection makes it `failed`, its comment becoming the task's report, so the normal failure rules apply (for example `on_error: implement` with the comment as input). An optional `timeout` (for example `72h`) fails the task when it expires; by default the gate waits. At spec level a `human` step gates one spec target; in `suite.before` or `suite.after` it gates the whole run.
 
    A step can be blocking, and can loop back to an earlier step of the same list on error; a loop-back creates a new task, which receives the failing task's error report as input, so every attempt keeps its own audit trail. Each loop-back is capped by the failing step's `retries`. When a step fails, the engine applies, in order: if it has `on_error` and retries left, loop back; else if it is blocking, the task becomes `awaiting_human` and the flow stops for that spec target or run until a human retries, overrides or aborts; else the flow continues and the failure is recorded on the task and shown in the suite PR description.
@@ -58,7 +59,9 @@ suite:
       agent: integration-fixer
       when: on_error
     - id: integration-tests
-      kind: system
+      kind: script
+      command: npm ci && npm run test:integration
+      timeout: 45m
       blocking: true
       on_error: fix-integration
 spec:
@@ -105,15 +108,21 @@ Steps of a spec target share the spec branch as code state; suite-level steps sh
 | Field | Values | Meaning |
 | --- | --- | --- |
 | `id` | string, unique in the workflow | Names the step, for example as an `on_error` target |
-| `kind` | `agent`, `system`, `human` | Who executes the step (see [the run engine](#the-run-engine), stage 3) |
+| `kind` | `agent`, `script`, `system`, `human` | Who executes the step (see [the run engine](#the-run-engine), stage 3) |
 | `agent` | agent name | For `agent` steps: the project agent that runs it |
+| `command` | shell string | Required for `script` steps, and only allowed on them: run with `sh -c` from the workspace root |
+| `image` | sandbox image, pinned | For `script` steps: overrides the repository's default sandbox image, for example a scanner's own image |
+| `docker` | boolean, default `false` | For `script` steps: gives the task Docker access, with no project setting needed. The entry check refuses the run if the project's isolation level cannot provide it |
+| `timeout` | duration | For `script` steps (default `30m`, capped by the sandbox quotas) and `human` steps (no default: the gate waits). When it expires, the task fails |
 | `blocking` | boolean | When the step fails with no retries left, the flow stops for that spec target or run until it succeeds or a human decides. A non-blocking step that fails lets the flow continue, and its failure is shown in the suite PR description. `human` steps are always blocking: the engine rejects `blocking: false` on them |
 | `on_error` | step `id` | Step to loop back to when this step fails (see [Failures and loop-backs](#failures-and-loop-backs)) |
 | `retries` | `1` to `10`, default `1` | Maximum number of loop-backs this step can trigger |
 | `when` | `always` (default), `on_error` | An `on_error` step is skipped in the normal flow and only runs when a loop-back reaches it |
-| `commits` | boolean, default `true` | For `agent` steps: with `commits: false`, the agent can only report (a reviewer, for example) and the engine pushes nothing from its tasks. `system` and `human` steps never commit |
+| `commits` | boolean, default `true` | For `agent` steps: with `commits: false`, the agent can only report (a reviewer, for example) and the engine pushes nothing from its tasks. `system` and `human` steps never commit, and neither do `script` steps, which reject the field |
 
 An `agent` step can also override the thinking level of its agent, but not its model.
+
+A `script` step's command gets a fixed set of environment variables: `LEAF_STEP_ID`, `LEAF_LEVEL` (`spec` or `suite`), `LEAF_BRANCH`, `LEAF_SPEC_ID` and `LEAF_SPEC_DIR` (spec level only), and `LEAF_REPORT`, the path of an optional findings file (SARIF, for example). It receives no earlier reports and no secrets, and the step has no `env` field: a step that needs context is an `agent` step.
 
 #### Failures and loop-backs
 
@@ -122,7 +131,7 @@ An `agent` step can also override the thinking level of its agent, but not its m
 - **Loop-back**: `on_error` names an earlier step of the same level and phase: spec-level to spec-level for the same spec target, `suite.before` to `suite.before`, `suite.after` to `suite.after`. The task it creates receives the failing task's error report (test output, CI logs, review findings…) as input.
 - **Retry counters**: the counter belongs to the failing step and is kept per spec target (spec-level) or per run (suite-level). A new run starts at zero, and each step keeps its own counter even when several steps loop back to the same target.
 - **`when: on_error` steps**: skipped in the normal flow, with no task or session, and the skip is audited. When a loop-back reaches one, it runs, then the flow continues in order, so the failing step runs again. To fix a `suite.after` failure, the workflow therefore adds its own `when: on_error` agent step on the suite branch, before the check.
-- **Merge stage**: the fixed merge stage ([stage 4](#the-run-engine)) takes an optional `spec.merge` block with the same `on_error` and `retries` rules, its `on_error` naming a spec-level step. CI stays an engine gate, though a workflow may add an earlier `system` step that waits for CI for faster feedback.
+- **Merge stage**: the fixed merge stage ([stage 4](#the-run-engine)) takes an optional `spec.merge` block with the same `on_error` and `retries` rules, its `on_error` naming a spec-level step. CI stays an engine gate, though a workflow may add an earlier `system` step that waits for CI for faster feedback, or a `script` step that runs the same checks in a sandbox.
 
 #### Ordering and parallelism
 
@@ -137,14 +146,14 @@ Every task ends with a **report**, stored by the engine and never committed. It 
 - the status,
 - a summary,
 - optional findings,
-- the `sessionId` of the session that produced it: the task's last session when it had several, the earlier ones staying listed on the task. `system` and `human` tasks have no session, so their reports carry no `sessionId`.
+- the `sessionId` of the session that produced it: the task's last session when it had several, the earlier ones staying listed on the task. `system` and `human` tasks have no session, so their reports carry no `sessionId`. Neither do `script` tasks: their summary holds the command, its exit code and the tail of its combined output (the last 200 lines, up to 64 KB), and their findings are read from the `LEAF_REPORT` file when the command writes one.
 
 A new task receives the reports of the earlier tasks of the same spec target, or of its run for suite-level steps, which also see the reports of the run's spec targets.
 
 Reports are a summary, not a replacement:
 
-- **Transcripts**: the full transcript of every session is stored and kept at least until the run ends (suite PR merged or closed), then follows the organization's retention setting. Deleting it never removes audit entries.
-- **Access**: humans consult sessions in the UI and API. An agent can read the sessions of earlier tasks of its own run on request, through a read-only MCP tool, but only reports are passed to it by default.
+- **Transcripts**: the full transcript of every session, and the full command output of every `script` task, is stored and kept at least until the run ends (suite PR merged or closed), then follows the organization's retention setting. Deleting it never removes audit entries.
+- **Access**: humans consult sessions and script outputs in the UI and API. An agent can read the sessions and script outputs of earlier tasks of its own run on request, through a read-only MCP tool, but only reports are passed to it by default.
 
 #### Storage and versioning
 
@@ -162,6 +171,7 @@ A new `version` is validated at load time, when first seen. The engine rejects i
 - `retries` is at most `10`,
 - `spec.max_parallel` is at most `10`,
 - every `human` step is blocking,
+- every `script` step has a `command`, and sets no `agent`, `thinking` or `commits`,
 - every named agent is configured in the project,
 - step `id`s are unique.
 
