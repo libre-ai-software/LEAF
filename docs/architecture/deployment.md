@@ -7,7 +7,7 @@ The same code deploys in two topologies: a single container to get started with 
 |  | Local (Docker Engine) | Scale (Kubernetes) |
 | --- | --- | --- |
 | Installation | `docker compose up` | Helm chart |
-| Processes | One "all-in-one" Node process (API, workers, UI) | API, workers, scheduler, LLM gateway, modules: separate Deployments |
+| Processes | One "all-in-one" Node process (API, workers, UI) | API, workers, scheduler, LLM gateway, third-party plugins: separate Deployments |
 | Database | SQLite or Postgres in a container | Managed Postgres or CloudNativePG |
 | Event bus | In-memory | NATS JetStream |
 | Sandboxes | Sibling containers started by LEAF via the host's Docker socket, which is never exposed to a sandbox (Sysbox or gVisor runtime, or a privileged DinD sidecar at the Weak level, for Docker access) | One pod per session, created by workers via the Kubernetes API, gVisor or Kata RuntimeClass |
@@ -17,7 +17,7 @@ The same code deploys in two topologies: a single container to get started with 
 | SSO | Local user or OIDC | OIDC / SAML + SCIM |
 | Scaling | Vertical | Worker autoscaling based on the queue (KEDA) |
 
-No operator or custom resources (CRDs): workers directly create each session's pod and its NetworkPolicy via the Kubernetes API, and third-party modules are Deployments declared in the Helm chart. The run engine thus remains the only source of truth for run state, with no duplicate state in etcd.
+No operator or custom resources (CRDs): workers directly create each session's pod and its NetworkPolicy via the Kubernetes API, and third-party plugins are Deployments declared in the Helm chart. The run engine thus remains the only source of truth for run state, with no duplicate state in etcd.
 
 A pool of pre-warmed sandboxes cuts run startup to a few seconds. It can rely on agent-sandbox (a `kubernetes-sigs` project, Apache 2.0, designed for agent sandboxes and their pre-warmed pools) if its evaluation is conclusive, or on a pod pool maintained by the scheduler.
 

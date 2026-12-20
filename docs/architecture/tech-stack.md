@@ -14,9 +14,9 @@ The core's workload is mostly network waiting (API, SCMs, LLMs), which suits Nod
 | --- | --- | --- |
 | Core, API, workers | TypeScript on Node.js LTS | A single language, distributed as a Docker image |
 | Web UI | TypeScript + React, Monaco editor | Monaco for the Code module, rich Markdown editor (Tiptap) for specs |
-| Contracts | Zod for the API and frontmatter, protobuf for module interfaces | OpenAPI generated from Zod schemas |
-| Module host | gRPC (Connect-RPC) + in-house host inspired by go-plugin | Launch, handshake, interface version, health |
-| Module SDKs | TypeScript, Python, Go | Generated from the interfaces' protobuf files; only the TypeScript SDK supports in-process mode |
+| Contracts | Zod for the API and frontmatter, protobuf for extension points | OpenAPI generated from Zod schemas |
+| Plugin host | gRPC (Connect-RPC) + in-house host inspired by go-plugin | Launch, handshake, extension point versions, health |
+| Plugin SDKs | TypeScript, Python, Go | Generated from the extension points' protobuf files; bundled plugins use the TypeScript SDK in-process |
 | Kubernetes | `@kubernetes/client-node` | Sandbox pods created directly by workers, no operator |
 | Database | Postgres (SQLite locally) | Migrations with Atlas, queries with Kysely or Drizzle |
 | Durable workflows | Temporal or Restate | First-class TypeScript SDK; crash recovery, long human approvals |

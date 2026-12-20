@@ -7,7 +7,7 @@ Dec 4, 2026 · @Xavier
 LEAF (Libre Extensible Agentic Factory) is a 100% MIT-licensed orchestration platform for coding agents, where the spec is the central object: a ticket carries a specification, agents execute it in isolated sandboxes, and every action is traced. It runs on a workstation via Docker and scales out on Kubernetes without code changes.
 
 - **Fully MIT**: SSO, audit, RBAC and integrations are part of the core, not of an enterprise edition. This is the difference from OpenHands, Coder or Archestra.
-- **Small core, everything else in modules**: the core knows nothing about GitHub, Jira or Claude Code. It exposes interfaces that modules implement.
+- **Small core, built-in modules, plugins for the rest**: LEAF is used as is and extended one piece at a time. The core and its modules know nothing about GitHub, Jira or Claude Code: they open extension points that plugins implement, so a developer can swap or add one integration and keep everything else.
 - **The spec is the source of truth**: ticket → spec → suite → tasks → code → PR, with a traceable link at each step.
 - **Agnostic**: SCM (GitHub, GitLab, Bitbucket, Gitea), agent (Claude Code, Codex, OpenCode, in-house agent), model (API or self-hosted).
 - **Zero trust toward the agent**: it never holds the LLM or SCM secrets, has no network access by default, and every write goes through a PR.
@@ -16,7 +16,7 @@ LEAF (Libre Extensible Agentic Factory) is a 100% MIT-licensed orchestration pla
 
 ## Overview
 
-Four layers: interfaces, core, modules and execution. Agents never directly touch secrets or external services: everything goes through the egress proxy.
+Four layers: interfaces, core, modules (extended by plugins) and execution. Agents never directly touch secrets or external services: everything goes through the egress proxy.
 
 ```mermaid
 flowchart TB
@@ -39,11 +39,11 @@ flowchart TB
     SEC["Secrets"]
   end
 
-  subgraph MOD["Base modules"]
+  subgraph MOD["Modules"]
     direction LR
-    SPECS["Specs & tickets<br/>SpecStore · TrackerProvider"]
-    DOCS["Documents<br/>DocumentStore"]
-    WS["Code workspace<br/>WorkspaceProvider"]
+    SPECS["Specs & tickets<br/>TrackerProvider"]
+    DOCS["Documents<br/>DocumentSource"]
+    WS["Code workspace"]
     SCM["SCMs<br/>ScmProvider"]
     AGT["Agent harnesses<br/>AgentHarness"]
     LLM["LLM gateway<br/>ModelProvider"]
@@ -57,10 +57,13 @@ flowchart TB
     DS["Document spaces<br/>shared folders"]
   end
 
+  PLG["Plugins<br/>bundled or third-party"]
+
   EXTS["External services<br/>SCMs · trackers · LLM providers"]
 
   IF --> API --> CORE
   CORE <--> MOD
+  PLG -. implement extension points .-> MOD
   CORE --> EXE
   SB --> PX --> EXTS
   SB -. read-only .-> DS
@@ -69,7 +72,7 @@ flowchart TB
   class SPECS focus
 ```
 
-The Specs & tickets module (highlighted) is the functional heart of the product; the others are replaceable building blocks behind the core's interfaces.
+The Specs & tickets module (highlighted) is the functional heart of the product. Modules are built in and configured, never replaced; what changes from one installation to another goes through their extension points, implemented by plugins.
 
 ## End-to-end spec-driven flow
 
@@ -96,17 +99,17 @@ flowchart LR
 
 Each object keeps its links: from a ticket, you can find its spec, its suites and runs (with their audit log) and its PRs; from a merged line of code, you can trace back to the spec that motivated it.
 
-## Base modules
+## Modules
 
-Seven modules shipped out of the box, each replaceable by a third-party implementation that honors the same interface.
+Seven modules ship with LEAF. A module is configured, not replaced: each one opens extension points, and a plugin, bundled or third-party, implements them (see [Plugin system](docs/architecture/plugin-system.md)).
 
-| Module | What it does | Implemented interface |
+| Module | What it does | Extension points |
 | --- | --- | --- |
-| **[Specs & tickets](docs/architecture/specs-and-tickets.md)** | Epics, tickets, spec editor (a spec is a directory: a `SPEC.md` plus optional Markdown files and images; drafts in the module, final versions in the repository; mandatory frontmatter in `SPEC.md`, free-form body with optional templates, EARS for example), ticket ↔ spec ↔ PR links | `SpecStore`, `TrackerProvider` |
-| **[Documents](docs/architecture/documents.md)** | The project's document space: a shared folder of files of any format (Markdown, PDF, Office documents…), written through the API or synced from an outside system (Confluence, Notion…), and mounted read-only and live into every sandbox of the project | `DocumentStore` |
-| **Code workspace** | Clone, file tree, file reading and editing, diff, search (ripgrep + symbol index via LSP/tree-sitter), terminal; usable by a human in the UI as well as by an agent | `WorkspaceProvider` |
+| **[Specs & tickets](docs/architecture/specs-and-tickets.md)** | Epics, tickets, spec editor (a spec is a directory: a `SPEC.md` plus optional Markdown files and images; drafts in the module, final versions in the repository; mandatory frontmatter in `SPEC.md`, free-form body with optional templates, EARS for example), ticket ↔ spec ↔ PR links | `TrackerProvider` |
+| **[Documents](docs/architecture/documents.md)** | The project's document space: a shared folder of files of any format (Markdown, PDF, Office documents…), written through the API or synced from an outside system (Confluence, Notion…), and mounted read-only and live into every sandbox of the project | `DocumentSource` |
+| **Code workspace** | Clone, file tree, file reading and editing, diff, search (ripgrep + symbol index via LSP/tree-sitter), terminal; usable by a human in the UI as well as by an agent | None |
 | **SCMs** | GitHub, GitLab, Bitbucket Cloud and Data Center, Gitea: app/OAuth auth, webhooks, branches, PR/MR, CI statuses, review comments | `ScmProvider` |
-| **Agent harnesses** | Drive Claude Code, Codex, OpenCode, Gemini CLI or an in-house agent through a common protocol (ACP or equivalent); a harness drives a tool and is not an agent | `AgentHarness` |
+| **Agent harnesses** | Drive Claude Code, Codex, OpenCode, Gemini CLI or an in-house agent through a common protocol (ACP or equivalent); a harness is a plugin that drives a tool, and is not an agent | `AgentHarness` |
 | **LLM gateway** | Single access point to models (LiteLLM or equivalent): keys kept server-side, token budgets per organization and per project (never per agent), call log; it serves every model through the API each agent harness speaks, so any model works with any harness | `ModelProvider` |
 | **Observability** | OpenTelemetry traces of runs, token costs, merge rate, dashboards | `Exporter` |
 
@@ -119,7 +122,7 @@ Each part of the architecture has its own document under [`docs/architecture/`](
 | [The core](docs/architecture/core.md) | The six core services (identity, authorization, audit, event bus, run engine, secrets) and the public API; the run engine (suites, runs, tasks, sessions, run stages); workflows (`.leaf/workflow.yaml`, step rules, loop-backs) and agents (catalogs, project configuration) |
 | [Specs & tickets](docs/architecture/specs-and-tickets.md) | Spec lifecycle, dependencies between specs, spec format |
 | [Document space](docs/architecture/documents.md) | The per-project shared folder mounted read-only into sandboxes |
-| [Module system](docs/architecture/module-system.md) | Module manifest, execution modes, extension points, distribution |
+| [Plugin system](docs/architecture/plugin-system.md) | Modules, extension points and plugins; plugin manifest, execution, limits, distribution |
 | [Deployment](docs/architecture/deployment.md) | Local (Docker Engine) and scale (Kubernetes) topologies; agent sandboxing: isolation levels, suspended sessions, network rules, Docker access, quotas, sandbox images, push |
 | [Recommended tech stack](docs/architecture/tech-stack.md) | Languages, libraries, license and supply-chain rules |
 | [Roadmap and open questions](docs/architecture/roadmap.md) | Milestones, open questions, key decisions |
