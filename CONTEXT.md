@@ -14,9 +14,11 @@ Glossary of the domain terms used across LEAF. `ARCHITECTURE.md` describes how t
 
 - **Module**: A built-in functional area of LEAF, such as Specs & Tickets, Documents or SCMs. It is configured, never replaced; it changes only through its **Extension points**.
   _Avoid_: "base module", "module" for anything a third party ships.
-- **Extension point**: A versioned interface, owned by the core or by a **Module**, that a **Plugin** implements, such as `TrackerProvider` or `AgentHarness`. It is the only way to extend LEAF. Interfaces that connect the core to its Modules, such as `SpecStore`, are internal and are not Extension points.
+- **Extension point**: A versioned interface, owned by the core or by a **Module**, that a **Plugin** implements, such as `TrackerProvider` or `AgentHarness`. It is the only way to extend LEAF. Interfaces that connect the core to its Modules, such as `SpecStore`, are internal and are neither Extension points nor **Core services**.
   _Avoid_: hook, "provider" for the concept.
-- **Plugin**: A package that implements one or more **Extension points**, and has access only to the secrets, network destinations and events it declares. A **bundled Plugin** ships with LEAF, such as the GitHub SCM or the Claude Code **Agent harness**; anyone can publish a third-party Plugin for the same Extension points.
+- **Core service**: A versioned interface that the core implements for **Plugins**, such as `Tickets` or `PluginStore`, built on top of the internal interfaces and exposing only what a Plugin may do. It is the only way a Plugin calls into LEAF; a Plugin never calls another Plugin. A Core service is global: it reaches the data of every Organization of the deployment.
+  _Avoid_: dependency, host API, "calls" or "dependsOn" for the manifest field (it is `uses`).
+- **Plugin**: A package that implements one or more **Extension points**, and has access only to the **Core services**, secrets, network destinations and events it declares. Only the operator of a deployment installs Plugins. A **bundled Plugin** ships with LEAF, such as the GitHub SCM or the Claude Code **Agent harness**; anyone can publish a third-party Plugin for the same Extension points.
   _Avoid_: module, plug-in, extension, connector.
 
 ## Specs & Tickets

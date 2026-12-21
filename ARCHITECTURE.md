@@ -64,6 +64,7 @@ flowchart TB
   IF --> API --> CORE
   CORE <--> MOD
   PLG -. implement extension points .-> MOD
+  PLG -. use Core services .-> CORE
   CORE --> EXE
   SB --> PX --> EXTS
   SB -. read-only .-> DS
@@ -122,7 +123,7 @@ Each part of the architecture has its own document under [`docs/architecture/`](
 | [The core](docs/architecture/core.md) | The six core services (identity, authorization, audit, event bus, run engine, secrets) and the public API; the run engine (suites, runs, tasks, sessions, run stages); workflows (`.leaf/workflow.yaml`, step rules, loop-backs) and agents (catalogs, project configuration) |
 | [Specs & tickets](docs/architecture/specs-and-tickets.md) | Spec lifecycle, dependencies between specs, spec format |
 | [Document space](docs/architecture/documents.md) | The per-project shared folder mounted read-only into sandboxes |
-| [Plugin system](docs/architecture/plugin-system.md) | Modules, extension points and plugins; plugin manifest, execution, limits, distribution |
+| [Plugin system](docs/architecture/plugin-system.md) | Modules, extension points, Core services and plugins; plugin manifest, execution, limits, distribution |
 | [Deployment](docs/architecture/deployment.md) | Local (Docker Engine) and scale (Kubernetes) topologies; agent sandboxing: isolation levels, suspended sessions, network rules, Docker access, quotas, sandbox images, push |
 | [Recommended tech stack](docs/architecture/tech-stack.md) | Languages, libraries, license and supply-chain rules |
 | [Roadmap and open questions](docs/architecture/roadmap.md) | Milestones, open questions, key decisions |
