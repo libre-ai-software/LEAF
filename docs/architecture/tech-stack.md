@@ -14,12 +14,12 @@ The core's workload is mostly network waiting (API, SCMs, LLMs), which suits Nod
 | --- | --- | --- |
 | Core, API, workers | TypeScript on Node.js LTS | A single language, distributed as a Docker image |
 | Web UI | TypeScript + React, Monaco editor | Monaco for the Code module, rich Markdown editor (Tiptap) for specs |
-| Contracts | Zod for the API and frontmatter, protobuf for module interfaces | OpenAPI generated from Zod schemas |
-| Module host | gRPC (Connect-RPC) + in-house host inspired by go-plugin | Launch, handshake, interface version, health |
-| Module SDKs | TypeScript, Python, Go | Generated from the interfaces' protobuf files; only the TypeScript SDK supports in-process mode |
+| Contracts | Zod for the API and frontmatter, protobuf for extension points | OpenAPI generated from Zod schemas |
+| Plugin host | gRPC (Connect-RPC) + in-house host inspired by go-plugin | Handshake, extension point and core service versions, health |
+| Plugin SDKs | TypeScript, Python, Go | Generated from the extension points' protobuf files; bundled plugins use the TypeScript SDK in-process |
 | Kubernetes | `@kubernetes/client-node` | Sandbox pods created directly by workers, no operator |
 | Database | Postgres (SQLite locally) | Migrations with Atlas, queries with Kysely or Drizzle |
-| Durable workflows | Temporal or Restate | First-class TypeScript SDK; crash recovery, long human approvals |
+| Durable execution | Temporal or Restate | First-class TypeScript SDK; crash recovery, long human approvals |
 | Bus | NATS JetStream (nats.js client) | Lightweight; locally, in-memory in-process bus |
 | Authentication | Native OIDC (openid-client), SAML via Dex | Dex is Apache 2.0, MIT-compatible |
 | Policies | Cedar or OPA (sidecar) | Access rules versioned as code |
