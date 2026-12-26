@@ -57,7 +57,7 @@ project_config: ./project-config.schema.json
 | `id`, `version` | The plugin's name and its own semver version. |
 | `implements` | The extension points the plugin implements, and their major versions. |
 | `uses` | The core services the plugin calls, and their major versions. A plugin cannot call a core service it does not list. |
-| `secrets` | The names of the only secrets the core hands to the plugin. Each organization stores its own values in the core's vault, and the plugin receives only those of the organization a call concerns. |
+| `secrets` | The names of the only secrets the core hands to the plugin. Each organization stores its own values in the core's vault, and the plugin receives only those of the organization a call concerns. SCM credentials are not declared here: each belongs to a project's SCM connection (see [Agent sandboxing](deployment.md#agent-sandboxing)). |
 | `network` | The only destinations the plugin can reach. |
 | `events` | For an `EventSubscriber` only: the events it receives. |
 | `config` | The JSON Schema of the settings each organization's administrators give the plugin. |

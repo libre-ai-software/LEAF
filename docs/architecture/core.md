@@ -6,7 +6,7 @@ The core does only six things, and every module and plugin goes through it to do
 
 | Component | Role | Proposed choice |
 | --- | --- | --- |
-| Identity and SSO | OIDC and SAML login, SCIM provisioning, the service account of each SCM connection, under which agents' work is recorded | Native OIDC + SAML via Dex or Keycloak as an option |
+| Identity and SSO | OIDC and SAML login, SCIM provisioning, the service account of each project's SCM connections, under which agents' work is recorded | Native OIDC + SAML via Dex or Keycloak as an option |
 | Authorization | RBAC per organization, project and module; fine-grained policies (who can run which agent on which repository) | RBAC model + policy engine (OPA/Cedar) |
 | Audit | Append-only log of every mutation and every agent action (tool called, file modified, command), with the human identity that triggered it | Hash-chained table + SIEM export (OTLP, syslog, S3) |
 | Event bus | All modules and plugins communicate through typed events (`ticket.ready`, `run.finished`, `pr.merged`) | Locally: in-process; on K8s: NATS JetStream |
