@@ -17,10 +17,13 @@ suite:
       when: on_error
     - id: integration-tests
       kind: script
-      command: npm ci && npm run test:integration
+      command: npm run test:integration
       timeout: 45m
       blocking: true
       on_error: fix-integration
+  merge:
+    on_error: fix-integration   # receives the report of a conflict with main
+    retries: 2
 spec:
   max_parallel: 2
   steps:
@@ -31,6 +34,7 @@ spec:
       kind: agent
       agent: code-reviewer
       commits: false
+      setup: false   # only reads the code
       blocking: true
       on_error: implement
       retries: 3
@@ -53,7 +57,7 @@ Steps are declared at two levels:
 
 - **Suite-level** steps run once per run (so once per repository), in one of two phases:
   - `before`: after the branches are created, before any spec-level step.
-  - `after`: once every spec branch of the run has merged into the suite branch, before the suite PR opens, for example integration tests on the suite branch.
+  - `after`: once every spec branch of the run has merged into the suite branch, and main has been merged into it, before the suite PR opens, for example integration tests on the suite branch.
 
   A suite-level `agent` step works on the run's `suite/<name>` branch.
 - **Spec-level** steps run for each spec target of the run, all of them, for example implement → code review → security review. A spec cannot opt out of a step: the workflow, not the spec's author, decides which checks guard the code.
@@ -71,6 +75,7 @@ Steps of a spec target share the spec branch as code state; suite-level steps sh
 | `command` | shell string | Required for `script` steps, and only allowed on them: run with `sh -c` from the workspace root |
 | `image` | sandbox image, pinned | For `script` steps: overrides the repository's default sandbox image, for example a scanner's own image |
 | `docker` | boolean, default `false` | For `script` steps: gives the task Docker access, with no project setting needed. The entry check refuses the run if the deployment does not offer Docker access |
+| `setup` | boolean, default `true` | For `agent` and `script` steps: `setup: false` skips the repository's [setup command](run-engine.md#dependency-setup), for a step that only reads the code or whose image lacks the toolchain. `system` and `human` steps reject the field |
 | `timeout` | duration | For `script` steps (default `30m`, capped by the sandbox quotas) and `human` steps (no default: the gate waits). When it expires, the task fails |
 | `blocking` | boolean | When the step fails with no retries left, the flow stops for that spec target or run until it succeeds or a human decides. A non-blocking step that fails lets the flow continue, and its failure is shown in the suite PR description. `human` steps are always blocking: the engine rejects `blocking: false` on them |
 | `on_error` | step `id` | Step to loop back to when this step fails (see [Failures and loop-backs](#failures-and-loop-backs)) |
@@ -89,6 +94,7 @@ A `script` step's command gets a fixed set of environment variables: `LEAF_STEP_
 - **Loop-back**: `on_error` names an earlier step of the same level and phase: spec-level to spec-level for the same spec target, `suite.before` to `suite.before`, `suite.after` to `suite.after`. The task it creates receives the failing task's error report (test output, CI logs, review findings…) as input.
 - **Retry counters**: the counter belongs to the failing step and is kept per spec target (spec-level) or per run (suite-level). A new run starts at zero, and each step keeps its own counter even when several steps loop back to the same target.
 - **`when: on_error` steps**: skipped in the normal flow, with no task or session, and the skip is audited. When a loop-back reaches one, it runs, then the flow continues in order, so the failing step runs again. To fix a `suite.after` failure, the workflow therefore adds its own `when: on_error` agent step on the suite branch, before the check.
+- **Merge with main**: an optional `suite.merge` block, with the same `on_error` and `retries` rules, handles conflicts when the engine merges main into the suite branch ([stage 5](run-engine.md)). Its `on_error` names a `when: on_error` agent step of `suite.after`.
 - **Merge stage**: the fixed merge stage ([stage 4](run-engine.md)) takes an optional `spec.merge` block with the same `on_error` and `retries` rules, its `on_error` naming a spec-level step. CI stays an engine gate, though a workflow may add an earlier `system` step that waits for CI for faster feedback, or a `script` step that runs the same checks in a sandbox.
 
 ## Ordering and parallelism
@@ -124,11 +130,13 @@ Reports are a summary, not a replacement:
 
 A new `version` is validated at load time, when first seen. The engine rejects it unless:
 
-- every `on_error` points backward, within the same level and phase,
+- every step's `on_error` points backward, within the same level and phase,
+- `spec.merge.on_error` names a spec-level step, and `suite.merge.on_error` a `when: on_error` agent step of `suite.after`,
 - every `when: on_error` step is the target of an `on_error`,
 - `retries` is at most `10`,
 - `spec.max_parallel` is at most `10`,
 - every `human` step is blocking,
+- no `system` or `human` step sets `setup`,
 - every `script` step has a `command`, and sets no `agent`, `thinking` or `commits`,
 - every named agent is configured in the project,
 - step `id`s are unique.

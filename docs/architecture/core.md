@@ -11,7 +11,9 @@ The core does only six things, and every module and plugin goes through it to do
 | Audit | Append-only log of every mutation and every agent action (tool called, file modified, command), with the human identity that triggered it | Hash-chained table + SIEM export (OTLP, syslog, S3) |
 | Event bus | All modules and plugins communicate through typed events (`ticket.ready`, `run.finished`, `pr.merged`) | Locally: in-process; on K8s: NATS JetStream |
 | Run engine | Lifecycle of each run and rules no module or plugin can bypass (see [The run engine](run-engine.md)); durable execution: crash recovery, timeouts, retries, human approvals | Temporal or Restate; Postgres table for the MVP |
-| Secrets | Encrypted vault (AES-256-GCM), on-the-fly injection on the proxy side or use by the core itself (SCM credential for pushes, registry credentials), never in the sandbox | Native + Vault, AWS/GCP Secret Manager backends |
+| Secrets | Encrypted vault (AES-256-GCM), on-the-fly injection on the proxy side or use by the core itself (SCM credential for fetches and pushes, registry credentials), never in the sandbox | Native + Vault, AWS/GCP Secret Manager backends |
+
+The run engine's git operations go through the **git service**, the part of the core that owns the [repository clones](run-engine.md#repository-clones-and-workspaces). It also serves the Code module, and is neither a seventh component nor a core service that plugins can call.
 
 On top sits a single **public API** (REST + OpenAPI, plus an SSE or WebSocket stream for real time) serving the UI, the CLI and third-party integrations. Nothing bypasses the API: that is what makes the audit reliable.
 
