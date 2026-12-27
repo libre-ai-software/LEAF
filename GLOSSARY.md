@@ -31,8 +31,9 @@ Glossary terms are capitalized here; the architecture documents write them in lo
 
 ## Specs & tickets
 
-- **Epic**: A group of **Tickets**, for planning.
-- **Ticket**: A unit of planned work in the Specs & tickets **Module**, which a **Plugin** can sync both ways with an outside tracker. Each **Spec** names its Ticket.
+- **Ticket**: A unit of planned work in the Specs & tickets **Module**, which a **Plugin** can sync both ways with an outside tracker. It has one **Ticket type**, and each **Spec** names its Ticket.
+- **Ticket type**: The kind of work a **Ticket** stands for, such as **Epic**, UserStory, Enabler, Spike or Bug.
+- **Epic**: A **Ticket** whose **Ticket type** groups other Tickets, its children. It never has a **Spec**, and its status is computed from its children's.
 - **Spec**: A specification owned by a **Project**, validated by a human in LEAF and frozen from then on, which targets one or more of the Project's **Repositories**. It is a directory: a mandatory **SPEC.md** plus any other files it needs.
 - **SPEC.md**: The entry point of a **Spec**, holding its frontmatter and linking to its other files by relative paths.
   _Avoid_: "spec file" for the whole Spec.
@@ -61,7 +62,7 @@ Glossary terms are capitalized here; the architecture documents write them in lo
 ## Execution
 
 - **Run engine**: The part of the core that owns every **Run**, from its **Entry check** to its **Suite PR**, and enforces the rules no **Workflow** or **Plugin** can bypass.
-- **Suite**: A group of **Specs** built together, with no lifecycle of its own. It is for execution, where **Epics** and **Tickets** are for planning.
+- **Suite**: A group of **Specs** built together, with no lifecycle of its own. It is for execution, where **Tickets**, **Epics** included, are for planning.
 - **Run**: One implementation attempt of a **Suite** in one **Repository**. The Runs of a Suite in different Repositories are independent.
 - **Entry check**: The first stage of a **Run**, which refuses to start it unless its **Specs**, dependencies, **Workflow** and **Sandbox images** are ready.
 - **Suite branch**: The `suite/<name>` branch a **Run** creates from main, into which its **Spec branches** merge automatically.

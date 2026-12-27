@@ -104,7 +104,7 @@ Seven modules ship with LEAF. A module is configured, not replaced: each one ope
 
 | Module | What it does | Extension points |
 | --- | --- | --- |
-| **[Specs & tickets](docs/architecture/specs-and-tickets.md)** | Epics, tickets and the spec editor: specs are drafted and validated here, then committed with their implementation; ticket ↔ spec ↔ PR links | `TrackerProvider` |
+| **[Specs & tickets](docs/architecture/specs-and-tickets.md)** | Tickets of several types (epics, user stories, bugs…) and the spec editor: specs are drafted and validated here, then committed with their implementation; ticket ↔ spec ↔ PR links | `TrackerProvider` |
 | **[Documents](docs/architecture/documents.md)** | The project's document space: a shared folder of files of any format (Markdown, PDF, Office documents…), written by humans, by an agent in a conversation, or synced from an outside system (Confluence, Notion…), and mounted read-only and live into every sandbox of the project | `DocumentSource` |
 | **Code** | Lets humans browse a repository in the UI: file tree, file reading, diff, search (ripgrep + symbol index via LSP/tree-sitter), from a read-only clone kept by LEAF, outside any sandbox; editing in the UI comes with v1.0. Agents do not use it: they work in their own workspace | None |
 | **SCMs** | GitHub, GitLab, Bitbucket Cloud and Data Center, Gitea: one SCM connection per repository, app/OAuth auth, webhooks, PR/MR, CI statuses, review comments; git operations themselves are plain git, done by the run engine | `ScmProvider` |
