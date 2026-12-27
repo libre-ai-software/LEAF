@@ -9,12 +9,12 @@ Glossary terms are capitalized here; the architecture documents write them in lo
 - **Deployment**: One installation of LEAF, in the Local (Docker Engine) or Scale (Kubernetes) topology, run by its **Operator**.
 - **Operator**: Whoever runs a **Deployment**: they install **Plugins**, and choose its **Isolation level** and whether it offers **Docker access**.
   _Avoid_: admin (an Organization has administrators, a Deployment has an Operator).
-- **Organization**: The top-level tenant of a **Deployment**, which owns **Projects** and **SCM connections**.
+- **Organization**: The top-level tenant of a **Deployment**, which owns **Projects**.
 - **User**: A human who signs in to LEAF and acts with the roles the Organization and its Projects give them.
 - **Project**: A unit of work inside an **Organization**, with at least one **Repository** and exactly one **Document space**.
-- **Repository**: One SCM repository, linked to exactly one **Project** through an **SCM connection**, with its own **Workflow** and default **Sandbox image**.
-- **SCM connection**: An **Organization**'s link to one SCM account or app installation, through its `ScmProvider` **Plugin**. It holds one **SCM credential** and one **Service account**.
-- **SCM credential**: The secret that lets LEAF act on **Repositories** through an **SCM connection**, such as an app installation token, an OAuth token or a personal access token. It never enters a **Sandbox**.
+- **Repository**: One SCM repository, linked to exactly one **Project**, with its own **SCM connection**, **Workflow** and default **Sandbox image**.
+- **SCM connection**: The link between one **Repository** and its SCM, through that SCM's `ScmProvider` **Plugin**. It belongs to that Repository, not to the **Organization** or the **Project**. It holds one **SCM credential** and one **Service account**.
+- **SCM credential**: The secret that lets LEAF act on a **Repository** through its **SCM connection**, such as an app installation token, an OAuth token or a personal access token. It never enters a **Sandbox**.
   _Avoid_: "PAT" for SCM credentials in general.
 - **Service account**: The SCM identity of an **SCM connection**, such as a bot user or a GitHub App, under which LEAF commits, pushes and opens **Suite PRs**.
 

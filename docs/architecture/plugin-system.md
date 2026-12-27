@@ -17,7 +17,7 @@ LEAF is meant to be used as is and extended one piece at a time: a developer kee
 | Core: run engine | `McpServer` | Exposes MCP tools to agents, such as read-only access to the other repositories of the suite. The run engine gives each session only the MCP tools its project set on its agent. Agents read documents as mounted files, not through an MCP tool. |
 | Specs & tickets | `TrackerProvider` | Syncs tickets both ways with an outside tracker (Jira, Linear, GitHub Issues, GitLab Issues…), and publishes draft specs to it one way, from LEAF. |
 | Documents | `DocumentSource` | Syncs a document space from an outside system (Confluence, Notion…), writing through the `Documents` core service. |
-| SCMs | `ScmProvider` | Connects an SCM's API: auth, webhooks, PR/MR, CI statuses, review comments. Git operations (branches, pushes, merges) are done by the run engine with plain git. |
+| SCMs | `ScmProvider` | Connects a repository to its SCM's API, through the repository's own SCM connection: auth, webhooks, PR/MR, CI statuses, review comments. Git operations (branches, pushes, merges) are done by the run engine with plain git. |
 | Agent harnesses | `AgentHarness` | Drives an agent tool (Claude Code, Codex, OpenCode, Gemini CLI…). |
 | LLM gateway | `ModelProvider` | Serves models from a provider or a self-hosted endpoint. |
 | Observability | `Exporter` | Sends traces, token costs and metrics to an outside backend. |
@@ -57,7 +57,7 @@ project_config: ./project-config.schema.json
 | `id`, `version` | The plugin's name and its own semver version. |
 | `implements` | The extension points the plugin implements, and their major versions. |
 | `uses` | The core services the plugin calls, and their major versions. A plugin cannot call a core service it does not list. |
-| `secrets` | The names of the only secrets the core hands to the plugin. Each organization stores its own values in the core's vault, and the plugin receives only those of the organization a call concerns. |
+| `secrets` | The names of the only secrets the core hands to the plugin. Each organization stores its own values in the core's vault, and the plugin receives only those of the organization a call concerns. SCM credentials are the exception: they belong to each repository's SCM connection, and an `ScmProvider` plugin receives only the one of the repository a call concerns. |
 | `network` | The only destinations the plugin can reach. |
 | `events` | For an `EventSubscriber` only: the events it receives. |
 | `config` | The JSON Schema of the settings each organization's administrators give the plugin. |
