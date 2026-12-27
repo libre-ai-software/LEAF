@@ -17,12 +17,12 @@ LEAF is meant to be used as is and extended one piece at a time: a developer kee
 | Core: run engine | `McpServer` | Exposes MCP tools to agents, such as read-only access to the other repositories of the suite. The run engine gives each session only the MCP tools its project set on its agent. Agents read documents as mounted files, not through an MCP tool. |
 | Specs & tickets | `TrackerProvider` | Syncs tickets both ways with an outside tracker (Jira, Linear, GitHub Issues, GitLab Issues…), and publishes draft specs to it one way, from LEAF. |
 | Documents | `DocumentSource` | Syncs a document space from an outside system (Confluence, Notion…), writing through the `Documents` core service. |
-| SCMs | `ScmProvider` | Connects a repository to its SCM's API, through the repository's own SCM connection: auth, webhooks, PR/MR, CI statuses, review comments. Git operations (branches, pushes, merges) are done by the run engine with plain git. |
+| SCMs | `ScmProvider` | Connects a repository to its SCM's API, through the repository's own SCM connection: auth, webhooks, PR/MR, CI statuses, review comments. Git operations (branches, pushes, merges) are done by the run engine with plain git, through the git service. |
 | Agent harnesses | `AgentHarness` | Drives an agent tool (Claude Code, Codex, OpenCode, Gemini CLI…). |
 | LLM gateway | `ModelProvider` | Serves models from a provider or a self-hosted endpoint. |
 | Observability | `Exporter` | Sends traces, token costs and metrics to an outside backend. |
 
-`SpecStore`, `DocumentStore` and `WorkspaceProvider` are **internal interfaces** between the core and its modules, neither extension points nor core services: no plugin implements or calls them. Changing how specs are stored and validated, how the document space is written or how workspaces are prepared is a change to LEAF itself.
+`SpecStore`, `DocumentStore` and `WorkspaceProvider` are **internal interfaces** between the core and its modules, neither extension points nor core services: no plugin implements or calls them. `WorkspaceProvider` is how the run engine asks the git service for a [workspace](run-engine.md#repository-clones-and-workspaces). Changing how specs are stored and validated, how the document space is written or how workspaces are prepared is a change to LEAF itself.
 
 ## Core services
 

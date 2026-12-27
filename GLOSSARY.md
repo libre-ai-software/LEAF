@@ -12,7 +12,7 @@ Glossary terms are capitalized here; the architecture documents write them in lo
 - **Organization**: The top-level tenant of a **Deployment**, which owns **Projects**.
 - **User**: A human who signs in to LEAF and acts with the roles the Organization and its Projects give them.
 - **Project**: A unit of work inside an **Organization**, with at least one **Repository** and exactly one **Document space**.
-- **Repository**: One SCM repository, linked to exactly one **Project**, with its own **SCM connection**, **Workflow** and default **Sandbox image**.
+- **Repository**: One SCM repository, linked to exactly one **Project**, with its own **SCM connection**, **Workflow**, default **Sandbox image** and optional **Setup command**.
 - **SCM connection**: The link between one **Repository** and its SCM, through that SCM's `ScmProvider` **Plugin**. It belongs to that Repository, not to the **Organization** or the **Project**. It holds one **SCM credential** and one **Service account**.
 - **SCM credential**: The secret that lets LEAF act on a **Repository** through its **SCM connection**, such as an app installation token, an OAuth token or a personal access token. It never enters a **Sandbox**.
   _Avoid_: "PAT" for SCM credentials in general.
@@ -75,8 +75,12 @@ Glossary terms are capitalized here; the architecture documents write them in lo
 - **Session**: One **Agent**'s work inside one **Sandbox**, executing either a **Task** or a **Conversation**. It is suspended, not ended, while it waits for a human.
 - **Conversation**: A free exchange that a **User** starts with any **Agent** of a **Project**, outside any **Run**. It never changes code: its Agent acts only through LEAF actions (draft a **Spec**, create or update a **Ticket**, write a **Document**), with the User's permissions.
   _Avoid_: chat, free Session.
-- **Workspace**: The working copy of one **Repository**, on one branch, inside a **Sandbox**. It is not a container inside a **Project**.
-- **Push**: Sending a **Workspace**'s commits to its **Repository**, which only the **Run engine** does, never the **Agent**.
+- **Repository clone**: The one bare clone of a **Repository** that LEAF keeps outside any **Sandbox**, and from which every **Workspace** is made. It is disposable: the SCM stays the source of truth.
+  _Avoid_: mirror (see **Registry mirror**), worktree.
+- **Git service**: The part of the core that owns every **Repository clone** and does all git operations outside **Sandboxes**, for the **Run engine** and the Code **Module**. It is not a **Core service**.
+- **Workspace**: The working copy of one **Repository**, on one branch, inside a **Sandbox**. It is always created fresh and independent of every other Workspace, and is not a container inside a **Project**.
+- **Setup command**: The optional command of a **Repository** that installs its dependencies in a fresh **Workspace**, before the **Agent** or script starts.
+- **Push**: Sending a **Workspace**'s commits to its **Repository**, which only the **Run engine** does, through the **Git service**, never the **Agent**.
 
 ## Sandboxing
 
@@ -85,5 +89,6 @@ Glossary terms are capitalized here; the architecture documents write them in lo
 - **Sandbox image**: The container image, pinned to an exact version, that a **Sandbox** starts from. It carries only a toolchain, `git` and a shell; LEAF adds its own tooling at start.
 - **Docker access**: The right to run Docker inside a **Sandbox**, through a Docker daemon that lives and dies with it. A Sandbox never sees the host's Docker.
 - **Registry mirror**: The pull-through cache of container images that every **Sandbox**'s Docker daemon pulls through.
+- **Package cache**: The pull-through cache of language packages (npm, PyPI, Maven…) that every **Sandbox** installs through, as the **Registry mirror** is for container images.
 - **Egress proxy**: The only way out of a **Sandbox**: it enforces **Network rules** and injects credentials, so the Sandbox holds none.
 - **Network rule**: An `allow` or `deny` rule on a domain name, set per **Organization** and per **Project**, applied by the **Egress proxy**. Everything is denied unless a rule allows it, and `deny` wins.
