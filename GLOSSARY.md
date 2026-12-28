@@ -74,7 +74,7 @@ Glossary terms are capitalized here; the architecture documents write them in lo
   _Avoid_: retry (a new Run), **Loop-back** (started by a failed Step).
 - **Task**: One execution of one **Step**, for one **Spec target** or for its **Run**.
 - **Report**: The status, summary and findings that every **Task** ends with. It is stored by the **Run engine**, passed to later Tasks, and never committed.
-- **Session**: One **Agent**'s work inside one **Sandbox**, executing either a **Task** or a **Conversation**. It is suspended, not ended, while it waits for a human.
+- **Session**: One **Agent**'s work inside one **Sandbox**, executing either a **Task** or a **Conversation**. While it waits for a human, it is suspended for a limited time, then ended; a new Session takes over when the human answers.
 - **Transcript**: The ordered record of everything exchanged in a **Session**, kept by the core. It is the only authoritative record of the Session: the agent tool's own files are disposable.
   _Avoid_: log, session history.
 - **Conversation**: A free exchange that a **User** starts with any **Agent** of a **Project**, outside any **Run**. It never changes code: its Agent acts only through LEAF actions (draft a **Spec**, create or update a **Ticket**, write a **Document**), with the User's permissions.
