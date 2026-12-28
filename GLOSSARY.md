@@ -68,8 +68,10 @@ Glossary terms are capitalized here; the architecture documents write them in lo
 - **Spec branch**: The `spec/<id>` branch of one **Spec target**, created from the **Suite branch** when the Spec target starts, whose first commit is the **Spec**.
 - **Suite PR**: The one pull request a **Run** opens from its **Suite branch** to main. It is the only human code-review point.
 - **Workflow**: The fixed, declarative list of **Steps** of a **Repository**'s **Runs**, stored as `.leaf/workflow.yaml`. Each Run pins the Workflow `version` it starts with.
-- **Step**: One stage of a **Workflow**, either Suite-level (once per **Run**) or Spec-level (once per **Spec target**). Its kind is `agent` (done by an **Agent**), `script` (a fixed command in a **Sandbox**), `system` (done by the **Run engine** itself) or `human` (an approval gate).
+- **Step**: One stage of a **Workflow**, either Suite-level (for the **Run** as a whole) or Spec-level (once per **Spec target**). Its kind is `agent` (done by an **Agent**), `script` (a fixed command in a **Sandbox**), `system` (done by the **Run engine** itself) or `human` (an approval gate).
 - **Loop-back**: Going back from a failed **Step** to an earlier one (`on_error`), which creates a new **Task** with the failure's **Report** as input.
+- **Rework**: The phase of a **Run** that a reviewer starts by requesting changes on its **Suite PR**. Its **Steps** work directly on the **Suite branch**, with the review as input, and it can happen several times in one Run.
+  _Avoid_: retry (a new Run), **Loop-back** (started by a failed Step).
 - **Task**: One execution of one **Step**, for one **Spec target** or for its **Run**.
 - **Report**: The status, summary and findings that every **Task** ends with. It is stored by the **Run engine**, passed to later Tasks, and never committed.
 - **Session**: One **Agent**'s work inside one **Sandbox**, executing either a **Task** or a **Conversation**. It is suspended, not ended, while it waits for a human.
