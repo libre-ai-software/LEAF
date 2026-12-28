@@ -50,7 +50,7 @@ Glossary terms are capitalized here; the architecture documents write them in lo
 - **Agent profile**: The harness-neutral definition of an **Agent** in an **Agent catalog**: its system prompt, instructions and **Skills**, and nothing else.
 - **Skill**: A reusable capability, such as instructions and resources, that an **Agent profile** includes.
 - **Agent**: An **Agent profile** configured for one **Project** under a name unique in it, with its **Model**, default **Thinking level**, MCP tools, **Docker access** and optional **Sandbox image**. It has no identity of its own.
-- **Agent harness**: The **Plugin** that drives an agent tool, such as Claude Code, Codex or OpenCode, through `AgentHarness`. A **Project** uses one for all its **Agents**; it is not an Agent.
+- **Agent harness**: The **Plugin** that tells the core how to start and configure an agent tool, such as Claude Code, Codex or OpenCode, through `AgentHarness`. The core, not the harness, then exchanges with the tool. A **Project** uses one for all its **Agents**; it is not an Agent.
   _Avoid_: Agent adapter.
 - **Model**: The LLM an **Agent** uses, reached through the **LLM gateway**. It is a setting of the Agent, not an actor.
 - **Thinking level**: How much an **Agent**'s **Model** reasons before it answers, on a scale shared by all **Agent harnesses**: `off`, `low`, `medium`, `high` or `max`.
