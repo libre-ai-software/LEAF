@@ -94,5 +94,7 @@ Glossary terms are capitalized here; the architecture documents write them in lo
 - **Docker access**: The right to run Docker inside a **Sandbox**, through a Docker daemon that lives and dies with it. A Sandbox never sees the host's Docker.
 - **Registry mirror**: The pull-through cache of container images that every **Sandbox**'s Docker daemon pulls through.
 - **Package cache**: The pull-through cache of language packages (npm, PyPI, Maven…) that every **Sandbox** installs through, as the **Registry mirror** is for container images.
+- **Artifact cache gateway**: The internal component through which every **Sandbox** reaches the **Registry mirror** and the **Package cache**, read-only. It enforces the rules both share, and is neither a **Module** nor a **Core service**.
+  _Avoid_: artifact manager, artifact registry.
 - **Egress proxy**: The only way out of a **Sandbox**: it enforces **Network rules** and injects credentials, so the Sandbox holds none.
 - **Network rule**: An `allow` or `deny` rule on a domain name, set per **Organization** and per **Project**, applied by the **Egress proxy**. Everything is denied unless a rule allows it, and `deny` wins.
