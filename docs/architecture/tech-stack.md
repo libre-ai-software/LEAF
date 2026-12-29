@@ -25,6 +25,6 @@ The core's workload is mostly network waiting (API, SCMs, LLMs), which suits Nod
 | Policies | Cedar or OPA (sidecar) | Access rules versioned as code |
 | Observability | OpenTelemetry (JS SDK) | Export to Prometheus, Grafana, Langfuse |
 
-License caveat: every dependency must be MIT-compatible (MIT, Apache 2.0, BSD). AGPL, SSPL or BSL components (Coder, Redis 7.4 and later, Terraform) must be excluded from the core; Temporal Server, NATS and Dex are compatible. An automated CI check (license-checker) enforces this from the first commit.
+License caveat: every dependency must be MIT-compatible (MIT, Apache 2.0, BSD). AGPL, SSPL or BSL components (Coder, Redis 7.4 and later, Terraform) must be excluded from the core; Temporal Server, NATS and Dex are compatible. Agent tools are not dependencies: LEAF does not ship them, and each deployment downloads its own (see [Harnesses](agents.md#harnesses)). An automated CI check (license-checker) enforces this from the first commit.
 
 Supply-chain caveat: a "zero trust" project cannot import from npm without rules. In the core: few direct dependencies, pnpm with a frozen lockfile and install scripts disabled, verified npm provenance, automated auditing in CI and reviewed updates.

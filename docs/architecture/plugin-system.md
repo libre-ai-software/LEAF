@@ -14,11 +14,11 @@ LEAF is meant to be used as is and extended one piece at a time: a developer kee
 | Owner | Extension point | What a plugin does |
 | --- | --- | --- |
 | Core: event bus | `EventSubscriber` | Reacts to events: notifications, outside syncs. It cannot block anything: a check that must block is a workflow step. |
-| Core: run engine | `McpServer` | Exposes MCP tools to agents, such as read-only access to the other repositories of the suite. The run engine gives each session only the MCP tools its project set on its agent. Agents read documents as mounted files, not through an MCP tool. |
+| Core: run engine | `McpServer` | Exposes MCP tools to agents, such as read-only access to the other repositories of the suite. The core serves them to sessions, at the same address as its own. The run engine gives each session only the MCP tools its project set on its agent. Agents read documents as mounted files, not through an MCP tool. |
 | Specs & tickets | `TrackerProvider` | Syncs tickets both ways with an outside tracker (Jira, Linear, GitHub Issues, GitLab Issues…), and publishes draft specs to it one way, from LEAF. |
 | Documents | `DocumentSource` | Syncs a document space from an outside system (Confluence, Notion…), writing through the `Documents` core service. |
-| SCMs | `ScmProvider` | Connects a repository to its SCM's API, through the repository's own SCM connection: auth, webhooks, PR/MR, CI statuses, review comments. Git operations (branches, pushes, merges) are done by the run engine with plain git, through the git service. |
-| Agent harnesses | `AgentHarness` | Drives an agent tool (Claude Code, Codex, OpenCode, Gemini CLI…). |
+| SCMs | `ScmProvider` | Connects a repository to its SCM's API, through the repository's own SCM connection: auth, webhooks, PR/MR (draft state and replies included), CI statuses, reviews and their comments, "changes requested" being one common event. Git operations (branches, pushes, merges) are done by the run engine with plain git, through the git service. |
+| Agent harnesses | `AgentHarness` | Returns the recipe that starts and configures an agent tool (Claude Code, Codex, OpenCode, Gemini CLI…), and declares the tool's version. The core runs the recipe and talks to the tool over ACP (see [Harnesses](agents.md#harnesses)). |
 | LLM gateway | `ModelProvider` | Serves models from a provider or a self-hosted endpoint. |
 | Observability | `Exporter` | Sends traces, token costs and metrics to an outside backend. |
 

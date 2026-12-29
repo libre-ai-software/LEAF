@@ -90,6 +90,7 @@ flowchart LR
   SBR --> PR["One suite PR per repository<br/>service account"]
   PR --> H{{"③ Human PR review"}}
   H -->|merge| I["Spec implemented<br/>in main branch"]
+  H -.->|changes requested:<br/>rework on the suite branch| R
   H -.->|PR closed without merge:<br/>targets rejected, new run| G
 
   classDef check fill:#ffe6b3,stroke:#d48a00,stroke-width:2px
@@ -108,7 +109,7 @@ Seven modules ship with LEAF. A module is configured, not replaced: each one ope
 | **[Documents](docs/architecture/documents.md)** | The project's document space: a shared folder of files of any format (Markdown, PDF, Office documents…), written by humans, by an agent in a conversation, or synced from an outside system (Confluence, Notion…), and mounted read-only and live into every sandbox of the project | `DocumentSource` |
 | **Code** | Lets humans browse a repository in the UI: file tree, file reading, diff, search (ripgrep + symbol index via LSP/tree-sitter), read from the [repository clone](docs/architecture/run-engine.md#repository-clones-and-workspaces) LEAF keeps outside any sandbox, which can lag the SCM by one refresh interval; editing in the UI comes with v1.0. Agents do not use it: they work in their own workspace | None |
 | **SCMs** | GitHub, GitLab, Bitbucket Cloud and Data Center, Gitea: one SCM connection per repository, app/OAuth auth, webhooks, PR/MR, CI statuses, review comments; git operations themselves are plain git, done by the run engine through the git service | `ScmProvider` |
-| **Agent harnesses** | Drive Claude Code, Codex, OpenCode, Gemini CLI or your own agent tool through a common protocol (ACP or equivalent); a harness is a plugin that drives a tool, and is not an agent | `AgentHarness` |
+| **Agent harnesses** | Run Claude Code, Codex, OpenCode, Gemini CLI or your own agent tool: a harness is a plugin that tells the core how to start a tool, and is not an agent; the core then talks to every tool through one protocol, ACP | `AgentHarness` |
 | **LLM gateway** | Single access point to models (LiteLLM or equivalent): keys kept server-side, token budgets per organization and per project (never per agent), call log; it serves every model through the API each agent harness speaks, so any model works with any harness | `ModelProvider` |
 | **Observability** | OpenTelemetry traces of runs, token costs, merge rate, dashboards | `Exporter` |
 
@@ -119,9 +120,9 @@ Terms are defined once in the [glossary](GLOSSARY.md). Each part of the architec
 | Document | Covers |
 | --- | --- |
 | [The core](docs/architecture/core.md) | The six core components (identity, authorization, audit, event bus, run engine, secrets) and the public API |
-| [The run engine](docs/architecture/run-engine.md) | Suites, runs, the five run stages, tasks and sessions, failure rules; repository clones, workspaces, dependency setup and branch cleanup |
+| [The run engine](docs/architecture/run-engine.md) | Suites, runs, the five run stages, tasks and sessions, failure rules, rework; repository clones, workspaces, dependency setup and branch cleanup |
 | [Workflows](docs/architecture/workflows.md) | `.leaf/workflow.yaml`: levels and phases, step fields, loop-backs, ordering, reports, versioning, validation |
-| [Agents](docs/architecture/agents.md) | Agent catalogs, project configuration, identity, harnesses and thinking levels |
+| [Agents](docs/architecture/agents.md) | Agent catalogs, project configuration, identity, harnesses and thinking levels; sessions: start, input, synchronization with the core, suspension, crashes |
 | [Conversations](docs/architecture/conversations.md) | Free exchanges between a user and an agent, outside any run |
 | [Specs & tickets](docs/architecture/specs-and-tickets.md) | Spec lifecycle, dependencies between specs, spec format |
 | [Document space](docs/architecture/documents.md) | The per-project shared folder mounted read-only into sandboxes |

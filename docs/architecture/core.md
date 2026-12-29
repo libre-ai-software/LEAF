@@ -21,5 +21,5 @@ On top sits a single **public API** (REST + OpenAPI, plus an SSE or WebSocket st
 
 - [The run engine](run-engine.md): suites, runs, the five run stages, tasks and sessions.
 - [Workflows](workflows.md): the per-repository `.leaf/workflow.yaml`, its steps, loop-backs, reports and validation.
-- [Agents](agents.md): agent catalogs, project configuration, harnesses and thinking levels.
+- [Agents](agents.md): agent catalogs, project configuration, harnesses, thinking levels and sessions.
 - [Conversations](conversations.md): free exchanges between a user and an agent, outside any run.
