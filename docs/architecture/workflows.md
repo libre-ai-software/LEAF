@@ -24,6 +24,10 @@ suite:
   merge:
     on_error: fix-integration   # receives the report of a conflict with main
     retries: 2
+  rework:                       # when a reviewer requests changes
+    - id: rework
+      kind: agent
+      agent: implementer
 spec:
   max_parallel: 2
   steps:
@@ -55,9 +59,10 @@ A workflow cannot remove the engine's rules (entry check, spec committed first, 
 
 Steps are declared at two levels:
 
-- **Suite-level** steps run once per run (so once per repository), in one of two phases:
+- **Suite-level** steps run for the run as a whole (so per repository), in one of three phases:
   - `before`: after the branches are created, before any spec-level step.
-  - `after`: once every spec branch of the run has merged into the suite branch, and main has been merged into it, before the suite PR opens, for example integration tests on the suite branch.
+  - `after`: once every spec branch of the run has merged into the suite branch, and main has been merged into it, before the suite PR opens, for example integration tests on the suite branch. They run again after each rework.
+  - `rework`: each time a reviewer requests changes on the suite PR, with the review as input (see [Rework](run-engine.md#rework)). Without any `rework` step, a review starts nothing.
 
   A suite-level `agent` step works on the run's `suite/<name>` branch.
 - **Spec-level** steps run for each spec target of the run, all of them, for example implement → code review → security review. A spec cannot opt out of a step: the workflow, not the spec's author, decides which checks guard the code.
@@ -91,8 +96,8 @@ A `script` step's command gets a fixed set of environment variables: `LEAF_STEP_
 
 `on_error` and `blocking` are independent: `on_error` says how to try to fix a failure, `blocking` says whether to stop when retries are exhausted.
 
-- **Loop-back**: `on_error` names an earlier step of the same level and phase: spec-level to spec-level for the same spec target, `suite.before` to `suite.before`, `suite.after` to `suite.after`. The task it creates receives the failing task's error report (test output, CI logs, review findings…) as input.
-- **Retry counters**: the counter belongs to the failing step and is kept per spec target (spec-level) or per run (suite-level). A new run starts at zero, and each step keeps its own counter even when several steps loop back to the same target.
+- **Loop-back**: `on_error` names an earlier step of the same level and phase: spec-level to spec-level for the same spec target, `suite.before` to `suite.before`, `suite.after` to `suite.after`, `suite.rework` to `suite.rework`. The task it creates receives the failing task's error report (test output, CI logs, review findings…) as input.
+- **Retry counters**: the counter belongs to the failing step and is kept per spec target (spec-level) or per run (suite-level). A new run starts at zero, so does each rework, and each step keeps its own counter even when several steps loop back to the same target.
 - **`when: on_error` steps**: skipped in the normal flow, with no task or session, and the skip is audited. When a loop-back reaches one, it runs, then the flow continues in order, so the failing step runs again. To fix a `suite.after` failure, the workflow therefore adds its own `when: on_error` agent step on the suite branch, before the check.
 - **Merge with main**: an optional `suite.merge` block, with the same `on_error` and `retries` rules, handles conflicts when the engine merges main into the suite branch ([stage 5](run-engine.md)). Its `on_error` names a `when: on_error` agent step of `suite.after`.
 - **Merge stage**: the fixed merge stage ([stage 4](run-engine.md)) takes an optional `spec.merge` block with the same `on_error` and `retries` rules, its `on_error` naming a spec-level step. CI stays an engine gate, though a workflow may add an earlier `system` step that waits for CI for faster feedback, or a `script` step that runs the same checks in a sandbox.
@@ -105,19 +110,25 @@ A `script` step's command gets a fixed set of environment variables: `LEAF_STEP_
 
 ## Reports and sessions
 
-Every task ends with a **report**, stored by the engine and never committed. It holds:
+Every task ends with a **report**, stored by the engine and never committed. An agent delivers it by calling [`submit_report`](agents.md#synchronization-with-the-core). It holds:
 
 - the status,
 - a summary,
 - optional findings,
 - the `sessionId` of the session that produced it: the task's last session when it had several, the earlier ones staying listed on the task. `system` and `human` tasks have no session, so their reports carry no `sessionId`. Neither do `script` tasks: their summary holds the command, its exit code and the tail of its combined output (the last 200 lines, up to 64 KB), and their findings are read from the `LEAF_REPORT` file when the command writes one.
 
-A new task receives the reports of the earlier tasks of the same spec target, or of its run for suite-level steps, which also see the reports of the run's spec targets. The error report a loop-back passes on is simply the newest of them.
+A new `agent` task receives, in this order:
+
+1. what triggered it, if anything: the failing task's report for a loop-back, the review for a rework, or the note of the human who retries,
+2. the latest report of each other step of the same spec target, in full. A suite-level task gets the latest report of every step of the run and of each of its spec targets,
+3. a list of the older attempts, one line each (step, attempt, status), which the agent can read on request.
+
+It also receives the note of the human who started the run, if there is one. The older attempts are not passed in full because they mostly describe problems already fixed. [Agents](agents.md#input) says how this input is handed to the agent.
 
 Reports are a summary, not a replacement:
 
 - **Transcripts**: the full transcript of every session, and the full command output of every `script` task, is stored and kept at least until the run ends (suite PR merged or closed), then follows the organization's retention setting. Deleting it never removes audit entries.
-- **Access**: humans consult sessions and script outputs in the UI and API. An agent can read the sessions and script outputs of earlier tasks of its own run on request, through a read-only MCP tool, but only reports are passed to it by default.
+- **Access**: humans consult sessions and script outputs in the UI and API. An agent can read the reports, sessions and script outputs of earlier tasks of its own run on request, never those of another run or of a conversation, through a read-only MCP tool, but only reports are passed to it by default.
 
 ## Storage and versioning
 

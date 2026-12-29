@@ -50,7 +50,7 @@ Glossary terms are capitalized here; the architecture documents write them in lo
 - **Agent profile**: The harness-neutral definition of an **Agent** in an **Agent catalog**: its system prompt, instructions and **Skills**, and nothing else.
 - **Skill**: A reusable capability, such as instructions and resources, that an **Agent profile** includes.
 - **Agent**: An **Agent profile** configured for one **Project** under a name unique in it, with its **Model**, default **Thinking level**, MCP tools, **Docker access** and optional **Sandbox image**. It has no identity of its own.
-- **Agent harness**: The **Plugin** that drives an agent tool, such as Claude Code, Codex or OpenCode, through `AgentHarness`. A **Project** uses one for all its **Agents**; it is not an Agent.
+- **Agent harness**: The **Plugin** that tells the core how to start and configure an agent tool, such as Claude Code, Codex or OpenCode, through `AgentHarness`. The core, not the harness, then exchanges with the tool. A **Project** uses one for all its **Agents**; it is not an Agent.
   _Avoid_: Agent adapter.
 - **Model**: The LLM an **Agent** uses, reached through the **LLM gateway**. It is a setting of the Agent, not an actor.
 - **Thinking level**: How much an **Agent**'s **Model** reasons before it answers, on a scale shared by all **Agent harnesses**: `off`, `low`, `medium`, `high` or `max`.
@@ -68,11 +68,15 @@ Glossary terms are capitalized here; the architecture documents write them in lo
 - **Spec branch**: The `spec/<id>` branch of one **Spec target**, created from the **Suite branch** when the Spec target starts, whose first commit is the **Spec**.
 - **Suite PR**: The one pull request a **Run** opens from its **Suite branch** to main. It is the only human code-review point.
 - **Workflow**: The fixed, declarative list of **Steps** of a **Repository**'s **Runs**, stored as `.leaf/workflow.yaml`. Each Run pins the Workflow `version` it starts with.
-- **Step**: One stage of a **Workflow**, either Suite-level (once per **Run**) or Spec-level (once per **Spec target**). Its kind is `agent` (done by an **Agent**), `script` (a fixed command in a **Sandbox**), `system` (done by the **Run engine** itself) or `human` (an approval gate).
+- **Step**: One stage of a **Workflow**, either Suite-level (for the **Run** as a whole) or Spec-level (once per **Spec target**). Its kind is `agent` (done by an **Agent**), `script` (a fixed command in a **Sandbox**), `system` (done by the **Run engine** itself) or `human` (an approval gate).
 - **Loop-back**: Going back from a failed **Step** to an earlier one (`on_error`), which creates a new **Task** with the failure's **Report** as input.
+- **Rework**: The phase of a **Run** that a reviewer starts by requesting changes on its **Suite PR**. Its **Steps** work directly on the **Suite branch**, with the review as input, and it can happen several times in one Run.
+  _Avoid_: retry (a new Run), **Loop-back** (started by a failed Step).
 - **Task**: One execution of one **Step**, for one **Spec target** or for its **Run**.
 - **Report**: The status, summary and findings that every **Task** ends with. It is stored by the **Run engine**, passed to later Tasks, and never committed.
-- **Session**: One **Agent**'s work inside one **Sandbox**, executing either a **Task** or a **Conversation**. It is suspended, not ended, while it waits for a human.
+- **Session**: One **Agent**'s work inside one **Sandbox**, executing either a **Task** or a **Conversation**. While it waits for a human, it is suspended for a limited time, then ended; a new Session takes over when the human answers.
+- **Transcript**: The ordered record of everything exchanged in a **Session**, kept by the core. It is the only authoritative record of the Session: the agent tool's own files are disposable.
+  _Avoid_: log, session history.
 - **Conversation**: A free exchange that a **User** starts with any **Agent** of a **Project**, outside any **Run**. It never changes code: its Agent acts only through LEAF actions (draft a **Spec**, create or update a **Ticket**, write a **Document**), with the User's permissions.
   _Avoid_: chat, free Session.
 - **Repository clone**: The one bare clone of a **Repository** that LEAF keeps outside any **Sandbox**, and from which every **Workspace** is made. It is disposable: the SCM stays the source of truth.
