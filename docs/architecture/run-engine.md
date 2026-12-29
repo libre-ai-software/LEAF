@@ -26,7 +26,7 @@ For each run, the engine always goes through the same stages:
 
 ### Rework
 
-When a reviewer requests changes on a suite PR (each SCM has its own name for it, which its `ScmProvider` plugin reports as one common event), the engine starts the `suite.rework` phase of the workflow, in the same run and directly on the suite branch. It can happen as many times as the reviewer asks. Only a review by someone with write access to the repository starts one.
+When a reviewer requests changes on a suite PR (each SCM has its own name for it, which its `ScmProvider` plugin reports as one common event), the engine starts the `suite.rework` phase of the workflow, in the same run and directly on the suite branch. It can happen as many times as the reviewer asks. Only a review by someone with write access to the repository starts one. The PR must also be ready for review: requesting changes on a draft PR is ignored, so a rework in progress is never interrupted or followed by another one. Where the SCM has no drafts, the engine ignores such requests until the rework is done.
 
 1. The engine marks the PR as a draft, where the SCM supports it, so nobody reviews or merges unfinished work. The spec targets stay `awaiting_review`.
 2. The `suite.rework` steps run, with the review and its comments as the report that triggered them, placed before the reports of the run.
