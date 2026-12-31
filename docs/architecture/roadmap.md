@@ -13,7 +13,7 @@ Possible optimizations, to add only if measurements justify them:
 
 - Setup snapshots: a read-only copy of the setup command's result, produced from the main branch in a sandbox with no agent, from which later workspaces start.
 - A small LEAF process in each sandbox that holds the connection to the agent tool and buffers its events, so running and suspended sessions survive a restart of the core.
-- For very large repositories, a limited history depth, or workspaces that borrow git objects from the repository clone through a read-only mount.
+- For very large repositories, a limited history depth, or workspaces that borrow git objects from the repository clone through a read-only mount (git alternates). The latter is nearly as cheap as worktrees, but lets the agent read every object of the repository, and the repository clone must then never prune an object still in use.
 
 Open questions:
 
@@ -33,11 +33,11 @@ Key decisions, each described in full in the linked document:
 - **Specs** ([Specs & tickets](specs-and-tickets.md)): drafted and validated only in LEAF, with no spec PR; committed with their implementation; frozen once validated, so evolving one means a new spec that `supersedes` it; checked for drift by a cron.
 - **Suites** ([The run engine](run-engine.md)): specs are implemented in suites, with one suite branch and one suite PR per repository as the only human code-review point; requested changes start a rework in the same run.
 - **Orchestration** ([The run engine](run-engine.md), [Workflows](workflows.md)): the run lifecycle and its rules live in the core and cannot be bypassed. Strategy is not a plugin: it lives in declarative workflows and in agents.
-- **Workspaces** ([The run engine](run-engine.md#repository-clones-and-workspaces), [ADR 0001](../adr/0001-independent-clones-instead-of-worktrees.md)): one repository clone kept by LEAF, a fresh independent clone per session or `script` task, no worktrees.
+- **Workspaces** ([The run engine](run-engine.md#repository-clones-and-workspaces)): one repository clone kept by LEAF, a fresh independent clone per session or `script` task, no worktrees.
 - **Dependencies** ([The run engine](run-engine.md#dependency-setup), [Deployment](deployment.md#package-cache)): one setup command per repository and a package cache; no sandbox writes to something another reads.
 - **Extensibility** ([Plugin system](plugin-system.md)): modules are built in and configured, never replaced; plugins only implement extension points and call core services, never internal interfaces or each other, and own no table, UI or workflow step.
 - **Agents** ([Agents](agents.md)): no in-house agent tool, LEAF only drives existing ones; one harness per project (OpenCode covers self-hosted models); agents have no identity of their own.
-- **Sessions** ([Agents](agents.md#sessions), [ADR 0002](../adr/0002-core-talks-acp-to-agent-tools.md)): the core talks to every agent tool over ACP and keeps the only authoritative transcript; harnesses only return a launch recipe; a lost session is replaced, not restored.
+- **Sessions** ([Agents](agents.md#sessions)): the core talks to every agent tool over ACP and keeps the only authoritative transcript; harnesses only return a launch recipe; a lost session is replaced, not restored.
 - **Conversations** ([Conversations](conversations.md)): in the MVP; they never change code, and act only through three LEAF actions with the user's permissions; conversations and runs never see each other.
 - **Documents** ([Document space](documents.md)): one shared folder per project, with no version history and no MCP tool for reading.
 - **Kubernetes** ([Deployment](deployment.md)): no operator or CRDs; the run engine is the only source of truth for run state, and Kubernetes only an executor.
