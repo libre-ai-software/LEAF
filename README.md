@@ -16,7 +16,7 @@ A human validates a spec; agents implement it in isolated sandboxes, following t
 - **Fully MIT**: SSO, audit, RBAC and integrations are part of the core, not of an enterprise edition. This is the difference from OpenHands, Coder or Archestra.
 - **Small core, built-in modules, plugins for the rest**: LEAF is used as is and extended one piece at a time. The core and its modules know nothing about GitHub, Jira or Claude Code: they open extension points that plugins implement, so a developer can swap or add one integration and keep everything else.
 - **The spec is the source of truth**: ticket → spec → suite → tasks → code → PR, with a traceable link at each step.
-- **Agnostic**: SCM (GitHub, GitLab, Bitbucket, Gitea), agent (Claude Code, Codex, OpenCode, Gemini CLI or your own agent tool), model (API or self-hosted).
+- **Agnostic**: SCM (GitHub, GitLab, Bitbucket, Gitea), harness (Claude Code, Codex, OpenCode, Gemini CLI or your own), model (API or self-hosted).
 - **Zero trust toward the agent**: it never holds the LLM or SCM secrets, has no network access by default, and every code change goes through a PR; its other writes (draft specs, tickets, documents) happen only in a conversation, with the permissions of the human who started it.
 - **Same code, two topologies**: a single process with SQLite for local use, separate services with Postgres and a message queue on K8s.
 - **A single language**: TypeScript from the core to the UI, SDK and Kubernetes integration included.

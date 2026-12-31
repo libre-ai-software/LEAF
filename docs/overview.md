@@ -33,7 +33,7 @@ flowchart TB
     DOCS["Documents<br/>DocumentSource"]
     WS["Code"]
     SCM["SCMs<br/>ScmProvider"]
-    AGT["Agent harnesses<br/>AgentHarnessController"]
+    AGT["Harnesses<br/>HarnessLauncher"]
     LLM["LLM gateway<br/>ModelProvider"]
     OBS["Observability<br/>Exporter"]
   end
@@ -99,6 +99,6 @@ Seven modules ship with LEAF. A module is configured, not replaced: each one ope
 | **[Documents](documents.md)** | The project's document space: a shared folder of files of any format (Markdown, PDF, Office documents…), written by humans, by an agent in a conversation, or synced from an outside system (Confluence, Notion…), and mounted read-only and live into every sandbox of the project | `DocumentSource` |
 | **Code** | Lets humans browse a repository in the UI: file tree, file reading, diff, search (ripgrep + symbol index via LSP/tree-sitter), read from the [repository clone](run-engine.md#repository-clones-and-workspaces) LEAF keeps outside any sandbox, which can lag the SCM by one refresh interval; editing in the UI comes with v1.0. Agents do not use it: they work in their own workspace | None |
 | **SCMs** | GitHub, GitLab, Bitbucket Cloud and Data Center, Gitea: one SCM connection per repository, app/OAuth auth, webhooks, PR/MR, CI statuses, review comments; git operations themselves are plain git, done by the run engine through the git service | `ScmProvider` |
-| **Agent harnesses** | Run Claude Code, Codex, OpenCode, Gemini CLI or your own agent tool: a harness is a plugin that tells the core how to start a tool, and is not an agent; the core then talks to every tool through one protocol, ACP | `AgentHarnessController` |
-| **LLM gateway** | Single access point to models (LiteLLM or equivalent): keys kept server-side, token budgets per organization and per project (never per agent), call log; it serves every model through the API each agent harness speaks, so any model works with any harness | `ModelProvider` |
+| **Harnesses** | Run Claude Code, Codex, OpenCode, Gemini CLI or your own harness: a harness launcher is a plugin that tells the core how to start a harness, and is not an agent; the core then talks to every harness through one protocol, ACP | `HarnessLauncher` |
+| **LLM gateway** | Single access point to models (LiteLLM or equivalent): keys kept server-side, token budgets per organization and per project (never per agent), call log; it serves every model through the API each harness speaks, so any model works with any harness | `ModelProvider` |
 | **Observability** | OpenTelemetry traces of runs, token costs, merge rate, dashboards | `Exporter` |

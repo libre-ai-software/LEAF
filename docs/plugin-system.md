@@ -2,12 +2,12 @@
 
 [← Documentation](../README.md#documentation)
 
-LEAF is meant to be used as is and extended one piece at a time: a developer keeps every module and changes only the integration they need, such as a tracker, an SCM or an agent harness. Four terms carry this:
+LEAF is meant to be used as is and extended one piece at a time: a developer keeps every module and changes only the integration they need, such as a tracker, an SCM or a harness launcher. Four terms carry this:
 
 - **Module**: a built-in functional area of LEAF, such as Specs & tickets or SCMs. A module is configured, never replaced.
 - **Extension point**: a versioned interface, owned by the core or by a module, that a plugin implements, such as `TrackerProvider@v1`. It is the only way to extend LEAF.
 - **core service**: a versioned interface the core implements for plugins, such as `Tickets@v1`. It is the only way a plugin calls into LEAF. Extension points go from the core to plugins; core services go from plugins to the core.
-- **Plugin**: a package that implements one or more extension points, and calls the core only through the core services it declares. The GitHub and GitLab SCMs, the Claude Code and OpenCode harnesses and the read-only repository MCP tool are **bundled plugins**, shipped with LEAF; anyone can publish a third-party plugin for the same extension points.
+- **Plugin**: a package that implements one or more extension points, and calls the core only through the core services it declares. The GitHub and GitLab SCMs, the Claude Code and OpenCode harness launchers and the read-only repository MCP tool are **bundled plugins**, shipped with LEAF; anyone can publish a third-party plugin for the same extension points.
 
 ## Extension points
 
@@ -18,7 +18,7 @@ LEAF is meant to be used as is and extended one piece at a time: a developer kee
 | Specs & tickets | `TrackerProvider` | Syncs tickets both ways with an outside tracker (Jira, Linear, GitHub Issues, GitLab Issues…), and publishes draft specs to it one way, from LEAF. |
 | Documents | `DocumentSource` | Syncs a document space from an outside system (Confluence, Notion…), writing through the `Documents` core service. |
 | SCMs | `ScmProvider` | Connects a repository to its SCM's API, through the repository's own SCM connection: auth, webhooks, PR/MR (draft state and replies included), CI statuses, reviews and their comments, "changes requested" being one common event. Git operations (branches, pushes, merges) are done by the run engine with plain git, through the git service. |
-| Agent harnesses | `AgentHarnessController` | Returns the recipe that starts and configures an agent tool (Claude Code, Codex, OpenCode, Gemini CLI…), and declares the tool's version. The core runs the recipe and talks to the tool over ACP (see [Harnesses](agents.md#harnesses)). |
+| Harnesses | `HarnessLauncher` | Returns the recipe that starts and configures a harness (Claude Code, Codex, OpenCode, Gemini CLI…), and declares the exact versions of the harness and of its ACP adapter, if any. The core runs the recipe and talks to the harness over ACP (see [Harnesses](agents.md#harnesses)). |
 | LLM gateway | `ModelProvider` | Serves models from a provider or a self-hosted endpoint. |
 | Observability | `Exporter` | Sends traces, token costs and metrics to an outside backend. |
 

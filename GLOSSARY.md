@@ -19,7 +19,7 @@ Glossary terms are capitalized here; the architecture documents write them in lo
 ## Extensibility
 
 - **Module**: A built-in functional area of LEAF, such as Specs & tickets, Documents or SCMs, configured but never replaced.
-- **Extension point**: A versioned interface, owned by the core or by a **Module**, that a **Plugin** implements, such as `TrackerProvider` or `AgentHarnessController`. It is the only way to extend LEAF.
+- **Extension point**: A versioned interface, owned by the core or by a **Module**, that a **Plugin** implements, such as `TrackerProvider` or `HarnessLauncher`. It is the only way to extend LEAF.
 - **Core service**: A versioned interface that the core implements for **Plugins**, such as `Tickets` or `PluginStore`. It is the only way a Plugin calls into LEAF.
 - **Plugin**: A package that implements one or more **Extension points**, with access only to the **Core services**, secrets, network destinations and events it declares. A **bundled Plugin** ships with LEAF; anyone can publish a third-party one.
 
@@ -43,9 +43,11 @@ Glossary terms are capitalized here; the architecture documents write them in lo
 - **Agent profile**: The harness-neutral definition of an **Agent** in an **Agent catalog**: its system prompt, instructions and **Skills**, and nothing else.
 - **Skill**: A reusable capability, such as instructions and resources, that an **Agent profile** includes.
 - **Agent**: An **Agent profile** configured for one **Project** under a name unique in it, with its **Model**, default **Thinking level**, MCP tools, **Docker access** and optional **Sandbox image**. It has no identity of its own.
-- **Agent harness**: The **Plugin** that tells the core how to start and configure an agent tool, such as Claude Code, Codex or OpenCode, through `AgentHarnessController`. The core, not the harness, then exchanges with the tool. A **Project** uses one for all its **Agents**; it is not an Agent.
+- **Harness**: The agent runtime that wraps a **Model** with its own loop, tools and system prompt, such as Claude Code, Codex or OpenCode. LEAF ships none: the core drives it over ACP, directly or through an **ACP adapter**. A **Project** uses one for all its **Agents**; it is not an Agent.
+- **Harness launcher**: The **Plugin** that tells the core how to start and configure a **Harness**, through `HarnessLauncher`, and declares the exact versions of the Harness and of its **ACP adapter**. The core, not the launcher, then talks to the Harness.
+- **ACP adapter**: A program that runs next to a **Harness** in the **Sandbox** and translates ACP for a Harness that does not speak it. The **Harness launcher**'s recipe starts it instead of the Harness.
 - **Model**: The LLM an **Agent** uses, reached through the **LLM gateway**. It is a setting of the Agent, not an actor.
-- **Thinking level**: How much an **Agent**'s **Model** reasons before it answers, on a scale shared by all **Agent harnesses**: `off`, `low`, `medium`, `high` or `max`.
+- **Thinking level**: How much an **Agent**'s **Model** reasons before it answers, on a scale shared by all **Harnesses**: `off`, `low`, `medium`, `high` or `max`.
 - **LLM gateway**: The **Module** every **Model** call goes through. It holds the provider keys and enforces **Token budgets**.
 - **Token budget**: The tokens an **Organization** or a **Project** may spend on **Models**. There is none per **Agent**.
 
@@ -65,7 +67,7 @@ Glossary terms are capitalized here; the architecture documents write them in lo
 - **Task**: One execution of one **Step**, for one **Spec target** or for its **Run**.
 - **Report**: The status, summary and findings that every **Task** ends with. It is stored by the **Run engine**, passed to later Tasks, and never committed.
 - **Session**: One **Agent**'s work inside one **Sandbox**, executing either a **Task** or a **Conversation**. While it waits for a human, it is suspended for a limited time, then ended; a new Session takes over when the human answers.
-- **Transcript**: The ordered record of everything exchanged in a **Session**, kept by the core. It is the only authoritative record of the Session: the agent tool's own files are disposable.
+- **Transcript**: The ordered record of everything exchanged in a **Session**, kept by the core. It is the only authoritative record of the Session: the **Harness**'s own files are disposable.
 - **Conversation**: A free exchange that a **User** starts with any **Agent** of a **Project**, outside any **Run**. It never changes code: its Agent acts only through LEAF actions (draft a **Spec**, create or update a **Ticket**, write a **Document**), with the User's permissions.
 - **Repository clone**: The one bare clone of a **Repository** that LEAF keeps outside any **Sandbox**, and from which every **Workspace** is made. It is disposable: the SCM stays the source of truth.
 - **Git service**: The part of the core that owns every **Repository clone** and does all git operations outside **Sandboxes**, for the **Run engine** and the Code **Module**. It is not a **Core service**.
