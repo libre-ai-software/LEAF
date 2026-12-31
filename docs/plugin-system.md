@@ -11,16 +11,16 @@ LEAF is meant to be used as is and extended one piece at a time: a developer kee
 
 ## Extension points
 
-| Owner | Extension point | What a plugin does |
-| --- | --- | --- |
-| Core: event bus | `EventSubscriber` | Reacts to events: notifications, outside syncs. It cannot block anything: a check that must block is a workflow step. |
-| Core: run engine | `McpServer` | Exposes MCP tools to agents, such as read-only access to the other repositories of the suite. The core serves them to sessions, at the same address as its own. The run engine gives each session only the MCP tools its project set on its agent. Agents read documents as mounted files, not through an MCP tool. |
-| Specs & tickets | `TrackerProvider` | Syncs tickets both ways with an outside tracker (Jira, Linear, GitHub Issues, GitLab Issues…), and publishes draft specs to it one way, from LEAF. |
-| Documents | `DocumentSource` | Syncs a document space from an outside system (Confluence, Notion…), writing through the `Documents` core service. |
-| SCMs | `ScmProvider` | Connects a repository to its SCM's API, through the repository's own SCM connection: auth, webhooks, PR/MR (draft state and replies included), CI statuses, reviews and their comments, "changes requested" being one common event. Git operations (branches, pushes, merges) are done by the run engine with plain git, through the git service. |
-| Harnesses | `HarnessLauncher` | Returns the recipe that starts and configures a harness (Claude Code, Codex, OpenCode, Gemini CLI…), and declares the exact versions of the harness and of its ACP adapter, if any. The core runs the recipe and talks to the harness over ACP (see [Harnesses](agents.md#harnesses)). |
-| LLM gateway | `ModelProvider` | Serves models from a provider or a self-hosted endpoint. |
-| Observability | `Exporter` | Sends traces, token costs and metrics to an outside backend. |
+| Owner            | Extension point   | What a plugin does                                                                                                                                                                                                                                                                                                                                |
+|------------------|-------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Core: event bus  | `EventSubscriber` | Reacts to events: notifications, outside syncs. It cannot block anything: a check that must block is a workflow step.                                                                                                                                                                                                                             |
+| Core: run engine | `McpServer`       | Exposes MCP tools to agents, such as read-only access to the other repositories of the suite. The core serves them to sessions, at the same address as its own. The run engine gives each session only the MCP tools its project set on its agent. Agents read documents as mounted files, not through an MCP tool.                               |
+| Specs & tickets  | `TrackerProvider` | Syncs tickets both ways with an outside tracker (Jira, Linear, GitHub Issues, GitLab Issues…), and publishes draft specs to it one way, from LEAF.                                                                                                                                                                                                |
+| Documents        | `DocumentSource`  | Syncs a document space from an outside system (Confluence, Notion…), writing through the `Documents` core service.                                                                                                                                                                                                                                |
+| SCMs             | `ScmProvider`     | Connects a repository to its SCM's API, through the repository's own SCM connection: auth, webhooks, PR/MR (draft state and replies included), CI statuses, reviews and their comments, "changes requested" being one common event. Git operations (branches, pushes, merges) are done by the run engine with plain git, through the git service. |
+| Harnesses        | `HarnessLauncher` | Returns the recipe that starts and configures a harness (Claude Code, Codex, OpenCode, Gemini CLI…), and declares the exact versions of the harness and of its ACP adapter, if any. The core runs the recipe and talks to the harness over ACP (see [Harnesses](agents.md#harnesses)).                                                            |
+| LLM gateway      | `ModelProvider`   | Serves models from a provider or a self-hosted endpoint.                                                                                                                                                                                                                                                                                          |
+| Observability    | `Exporter`        | Sends traces, token costs and metrics to an outside backend.                                                                                                                                                                                                                                                                                      |
 
 `SpecStore`, `DocumentStore` and `WorkspaceProvider` are **internal interfaces** between the core and its modules, neither extension points nor core services: no plugin implements or calls them. `WorkspaceProvider` is how the run engine asks the git service for a [workspace](run-engine.md#repository-clones-and-workspaces). Changing how specs are stored and validated, how the document space is written or how workspaces are prepared is a change to LEAF itself.
 
@@ -28,11 +28,11 @@ LEAF is meant to be used as is and extended one piece at a time: a developer kee
 
 A plugin never calls another plugin, and never calls an internal interface. When it needs something from LEAF, it calls a core service: a narrow interface that the core implements on top of its internal interfaces and exposes only what a plugin is allowed to do. Internal interfaces can change freely; only core services carry a semver guarantee toward plugins.
 
-| Core service | Backed by | What a plugin does with it |
-| --- | --- | --- |
-| `Tickets` | Specs & tickets (`SpecStore`) | Reads, creates and updates tickets, reads draft specs, and records the external IDs of both. It never changes a spec's content. Used by `TrackerProvider`. |
-| `Documents` | Documents (`DocumentStore`) | Writes, overwrites and deletes documents in a document space. Used by `DocumentSource`. |
-| `PluginStore` | Core | Keeps the plugin's state in a key-value store, one per installed plugin. |
+| Core service  | Backed by                     | What a plugin does with it                                                                                                                                 |
+|---------------|-------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `Tickets`     | Specs & tickets (`SpecStore`) | Reads, creates and updates tickets, reads draft specs, and records the external IDs of both. It never changes a spec's content. Used by `TrackerProvider`. |
+| `Documents`   | Documents (`DocumentStore`)   | Writes, overwrites and deletes documents in a document space. Used by `DocumentSource`.                                                                    |
+| `PluginStore` | Core                          | Keeps the plugin's state in a key-value store, one per installed plugin.                                                                                   |
 
 A core service is added only when an extension point needs it. The other extension points get what they need as arguments of the core's calls, or through events. Publishing events is not a core service: it is part of the extension point contract.
 
@@ -76,7 +76,7 @@ Only the operator of a LEAF deployment installs plugins, through the deployment'
 The plugin host chooses how a plugin runs; the manifest does not say:
 
 1. **Bundled plugins** are TypeScript packages loaded in-process by the core at startup. They call core services in-process.
-2. **Third-party plugins** run as separate gRPC processes, in any language, each in a container declared in the plugin list: a Deployment on K8s, a Compose service locally. The core embeds a plugin host inspired by go-plugin (HashiCorp): it connects to each plugin, negotiates the extension point and core service versions and monitors its health. The plugin calls core services back over gRPC, through the plugin host.
+2. **Third-party plugins** run as separate gRPC processes, each in a container declared in the plugin list: a Deployment on K8s, a Compose service locally. The core embeds a plugin host inspired by go-plugin (HashiCorp): it connects to each plugin, negotiates the extension point and core service versions and monitors its health. The plugin calls core services back over gRPC, through the plugin host. The protocol is language-neutral, but LEAF provides only a TypeScript SDK for now; SDKs for other languages will come later (see [Roadmap](roadmap.md)).
 
 ## What a plugin cannot do
 

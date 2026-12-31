@@ -18,8 +18,8 @@ A human validates a spec; agents implement it in isolated sandboxes, following t
 - **The spec is the source of truth**: ticket → spec → suite → tasks → code → PR, with a traceable link at each step.
 - **Agnostic**: SCM (GitHub, GitLab, Bitbucket, Gitea), harness (Claude Code, Codex, OpenCode, Gemini CLI or your own), model (API or self-hosted).
 - **Zero trust toward the agent**: it never holds the LLM or SCM secrets, has no network access by default, and every code change goes through a PR; its other writes (draft specs, tickets, documents) happen only in a conversation, with the permissions of the human who started it.
-- **Same code, two topologies**: a single process with SQLite for local use, separate services with Postgres and a message queue on K8s.
-- **A single language**: TypeScript from the core to the UI, SDK and Kubernetes integration included.
+- **Same code, two topologies**: a single process and a Postgres container for local use, separate services with Postgres and a message queue on K8s.
+- **A single language**: TypeScript from the core to the UI, plugin SDK and Kubernetes integration included.
 
 ## Status
 

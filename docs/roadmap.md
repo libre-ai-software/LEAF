@@ -5,9 +5,9 @@
 The MVP must prove the full ticket → spec → PR loop on a single SCM before expanding.
 
 1. **MVP**: core (OIDC, simple RBAC, audit), internal tracker with specs as directories of Markdown files and images (validated in the module, committed when implementation starts), spec dependencies, Code module with read and diff, conversations, GitHub, Claude Code and OpenCode harness launchers, container sandbox, Docker Compose.
-2. **v0.5**: GitLab and Bitbucket, gVisor, Helm chart, LLM gateway with budgets, published gRPC SDK, first third-party plugin (Jira sync).
+2. **v0.5**: GitLab and Bitbucket, gVisor, Helm chart, LLM gateway with budgets, published TypeScript plugin SDK, first third-party plugin (Jira sync).
 3. **v1.0**: SAML + SCIM, pre-warmed sandbox pools on K8s, Kata/Firecracker, SIEM export, multi-tenancy, signed plugin registry, code editing in the UI.
-4. **After v1**: Git LFS support, then import into the Specs & tickets module, to sync and rebuild specs from SCM issues or from specs already present in a repository.
+4. **After v1**: plugin SDKs for other languages (Python, Go…), Git LFS support, then import into the Specs & tickets module, to sync and rebuild specs from SCM issues or from specs already present in a repository.
 
 Possible optimizations, to add only if measurements justify them:
 

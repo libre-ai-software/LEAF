@@ -2,22 +2,22 @@
 
 [← Documentation](../README.md#documentation)
 
-The same code deploys in two topologies: a single container to get started with one command, separate services to scale up.
+The same code deploys in two topologies: a single LEAF container and its Postgres database to get started with one command, separate services to scale up.
 
-|  | Local (Docker Engine) | Scale (Kubernetes) |
-| --- | --- | --- |
-| Installation | `docker compose up` | Helm chart |
-| Processes | One "all-in-one" Node process (API, workers, git service, UI), plus one Compose service per third-party plugin | API, workers, scheduler, git service (single instance), LLM gateway, third-party plugins: separate Deployments |
-| Database | SQLite or Postgres in a container | Managed Postgres or CloudNativePG |
-| Event bus | In-memory | NATS JetStream |
-| Sandboxes | Sibling containers started by LEAF via the host's Docker socket, which is never exposed to a sandbox (Sysbox or gVisor runtime, or a privileged DinD sidecar at the Weak level, for Docker access) | One pod per session, created by workers via the Kubernetes API, gVisor or Kata RuntimeClass |
-| Registry mirror | Pull-through cache container | Pull-through cache Deployment |
-| Package cache | Pull-through cache container | Pull-through cache Deployment |
-| Repository clones | Local volume | Volume of the git service, mounted by no other pod |
-| Storage | Local volume | S3-compatible bucket (artifacts, logs, snapshots) |
-| Document spaces | Local volume, bind-mounted read-only into sandboxes | ReadWriteMany PVC (NFS, CephFS, EFS…), mounted read-only with `subPath: <project>` |
-| SSO | Local user or OIDC | OIDC / SAML + SCIM |
-| Scaling | Vertical | Worker autoscaling based on the queue (KEDA) |
+|                   | Local (Docker Engine)                                                                                                                                                                              | Scale (Kubernetes)                                                                                             |
+|-------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------|
+| Installation      | `docker compose up`                                                                                                                                                                                | Helm chart                                                                                                     |
+| Processes         | One "all-in-one" Node process (API, workers, git service, UI), plus a Postgres container and one Compose service per third-party plugin                                                            | API, workers, scheduler, git service (single instance), LLM gateway, third-party plugins: separate Deployments |
+| Database          | Postgres in a container                                                                                                                                                                            | Managed Postgres or CloudNativePG                                                                              |
+| Event bus         | In-memory                                                                                                                                                                                          | NATS JetStream                                                                                                 |
+| Sandboxes         | Sibling containers started by LEAF via the host's Docker socket, which is never exposed to a sandbox (Sysbox or gVisor runtime, or a privileged DinD sidecar at the Weak level, for Docker access) | One pod per session, created by workers via the Kubernetes API, gVisor or Kata RuntimeClass                    |
+| Registry mirror   | Pull-through cache container                                                                                                                                                                       | Pull-through cache Deployment                                                                                  |
+| Package cache     | Pull-through cache container                                                                                                                                                                       | Pull-through cache Deployment                                                                                  |
+| Repository clones | Local volume                                                                                                                                                                                       | Volume of the git service, mounted by no other pod                                                             |
+| Storage           | Local volume                                                                                                                                                                                       | S3-compatible bucket (artifacts, logs, snapshots)                                                              |
+| Document spaces   | Local volume, bind-mounted read-only into sandboxes                                                                                                                                                | ReadWriteMany PVC (NFS, CephFS, EFS…), mounted read-only with `subPath: <project>`                             |
+| SSO               | Local user or OIDC                                                                                                                                                                                 | OIDC / SAML + SCIM                                                                                             |
+| Scaling           | Vertical                                                                                                                                                                                           | Worker autoscaling based on the queue (KEDA)                                                                   |
 
 On Kubernetes, workers get each workspace's content from the git service and copy it into the sandbox through its control channel: a sandbox never connects to the git service. While the git service restarts, new tasks wait and running sessions continue. It can be split by repository later if one instance is not enough.
 
@@ -31,12 +31,12 @@ To plan from the start: an air-gap-compatible chart (mirrored images, harnesses 
 
 Each session executes in its own ephemeral sandbox, destroyed at the end. It only sees the repository it works on (every repository of its project, read-only, for a conversation), plus its project's document space mounted read-only outside the workspace. The isolation level is set once per deployment by the operator, according to the risk of the code and agents it runs. The level is a property of the hosts, and the risk of a weak level is shared by every tenant on them, so the choice stays with the people who run the infrastructure. It is a hardening standard of the infrastructure, not a setting: organizations, projects and the UI never see it.
 
-| Level | Technology | Runtime for Docker access | Use |
-| --- | --- | --- | --- |
-| Weak | Container, as Standard (Local only) | Privileged DinD sidecar per session | Local hosts without Sysbox (Docker Desktop on macOS or Windows), single tenant, trusted repositories and agents |
-| Standard | Container + seccomp + non-root user + read-only filesystem outside the workspace | Sysbox (Linux hosts only) | Default locally; trusted internal repositories |
-| Hardened | gVisor (runsc) | gVisor | Default on K8s |
-| Strong | Kata Containers or Firecracker microVM | Kata Containers | Multi-tenant, external code, untrusted agents |
+| Level    | Technology                                                                       | Runtime for Docker access           | Use                                                                                                             |
+|----------|----------------------------------------------------------------------------------|-------------------------------------|-----------------------------------------------------------------------------------------------------------------|
+| Weak     | Container, as Standard (Local only)                                              | Privileged DinD sidecar per session | Local hosts without Sysbox (Docker Desktop on macOS or Windows), single tenant, trusted repositories and agents |
+| Standard | Container + seccomp + non-root user + read-only filesystem outside the workspace | Sysbox (Linux hosts only)           | Default locally; trusted internal repositories                                                                  |
+| Hardened | gVisor (runsc)                                                                   | gVisor                              | Default on K8s                                                                                                  |
+| Strong   | Kata Containers or Firecracker microVM                                           | Kata Containers                     | Multi-tenant, external code, untrusted agents                                                                   |
 
 The operator also chooses whether the deployment offers Docker access. At startup, LEAF checks that the runtimes its level needs are present (gVisor or Kata for the sandboxes and, when Docker access is offered, Sysbox, gVisor, Kata or a working privileged DinD), and refuses to start if one is missing, naming it, so a configuration error reaches the operator at boot rather than an agent halfway through a run. Projects and the UI only see whether Docker access is available: when it is not, no agent can be given Docker access.
 
