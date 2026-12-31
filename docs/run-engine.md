@@ -1,6 +1,6 @@
 # The run engine
 
-[← Architecture overview](../../ARCHITECTURE.md)
+[← Documentation](../README.md#documentation)
 
 The run lifecycle lives in the core because its rules are product and security guarantees: a plugin must not be able to bypass them. The engine, however, contains no strategy: what happens during a run is described by the repository's **workflow**, a declarative YAML file of steps, and each step names an **agent** configured by the project from a profile of an **agent catalog** (see [Workflows](workflows.md) and [Agents](agents.md)).
 

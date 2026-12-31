@@ -1,6 +1,6 @@
 # Recommended tech stack
 
-[← Architecture overview](../../ARCHITECTURE.md)
+[← Documentation](../README.md#documentation)
 
 TypeScript everywhere, on Node.js LTS: a single language for the core, the UI, the SDKs and the Kubernetes integration. Three reasons:
 

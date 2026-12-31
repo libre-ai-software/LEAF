@@ -1,6 +1,6 @@
 # Roadmap and open questions
 
-[← Architecture overview](../../ARCHITECTURE.md)
+[← Documentation](../README.md#documentation)
 
 The MVP must prove the full ticket → spec → PR loop on a single SCM before expanding.
 

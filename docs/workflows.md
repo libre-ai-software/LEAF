@@ -1,6 +1,6 @@
 # Workflows
 
-[← Architecture overview](../../ARCHITECTURE.md)
+[← Documentation](../README.md#documentation)
 
 A **workflow** is a fixed, declarative YAML configuration of the steps of a run. It is set per repository: there is no project-level workflow and no inheritance between levels.
 

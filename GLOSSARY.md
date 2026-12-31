@@ -1,6 +1,6 @@
 # LEAF glossary
 
-The domain terms used across LEAF, each defined once. [`ARCHITECTURE.md`](ARCHITECTURE.md) and [`docs/architecture/`](docs/architecture/) describe how they work together; this file says only what each term *is*.
+The domain terms used across LEAF, each defined once. The documents under [`docs/`](docs/), starting with the [overview](docs/overview.md), describe how they work together; this file says only what each term *is*.
 
 Glossary terms are capitalized here; the architecture documents write them in lowercase.
 

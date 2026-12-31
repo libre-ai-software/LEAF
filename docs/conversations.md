@@ -1,6 +1,6 @@
 # Conversations
 
-[← Architecture overview](../../ARCHITECTURE.md)
+[← Documentation](../README.md#documentation)
 
 A **conversation** is a free exchange that a user starts with any agent of a project, outside any run or task: to brainstorm a feature, explore the code or prepare a spec. It is executed by one session at a time, and it never changes code.
 

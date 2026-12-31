@@ -1,6 +1,6 @@
 # Plugin system
 
-[← Architecture overview](../../ARCHITECTURE.md)
+[← Documentation](../README.md#documentation)
 
 LEAF is meant to be used as is and extended one piece at a time: a developer keeps every module and changes only the integration they need, such as a tracker, an SCM or an agent harness. Four terms carry this:
 

@@ -1,6 +1,6 @@
 # Deployment
 
-[← Architecture overview](../../ARCHITECTURE.md)
+[← Documentation](../README.md#documentation)
 
 The same code deploys in two topologies: a single container to get started with one command, separate services to scale up.
 

@@ -1,6 +1,6 @@
 # Agents
 
-[← Architecture overview](../../ARCHITECTURE.md)
+[← Documentation](../README.md#documentation)
 
 In a run, an **agent** always acts on a single repository; it can read the other repositories of the suite only through a read-only MCP tool. In a [conversation](conversations.md), it reads every repository of the project but changes none. It is a profile from an **agent catalog**, configured for one project.
 

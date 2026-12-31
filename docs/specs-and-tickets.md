@@ -1,6 +1,6 @@
 # Specs & tickets module
 
-[← Architecture overview](../../ARCHITECTURE.md)
+[← Documentation](../README.md#documentation)
 
 The Specs & tickets module is the most differentiating: it can run standalone (internal tracker) or sync with Jira, Linear, GitLab Issues or GitHub Issues through plugins that implement `TrackerProvider`: tickets sync both ways, while draft specs are only published, one way, from LEAF (see the optional draft sync below).
 

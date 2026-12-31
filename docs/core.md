@@ -1,6 +1,6 @@
 # The core
 
-[← Architecture overview](../../ARCHITECTURE.md)
+[← Documentation](../README.md#documentation)
 
 The core does only six things, and every module and plugin goes through it to do them. It must stay small, stable and strictly versioned (semver on its interfaces). These six **core components** are distinct from **core services**, the interfaces the core implements for plugins (see [Plugin system](plugin-system.md#core-services)).
 

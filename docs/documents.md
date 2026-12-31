@@ -1,6 +1,6 @@
 # Document space
 
-[← Architecture overview](../../ARCHITECTURE.md)
+[← Documentation](../README.md#documentation)
 
 Each project has exactly one document space, shared by all its repositories: a shared folder holding the project's documents as files of any format (Markdown, text, PDF, Word, spreadsheets…) in a tree of sub-folders. The folder itself is the document space; there is no separate store behind it.
 
